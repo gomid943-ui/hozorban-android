@@ -1,4 +1,4 @@
-مpackage com.hozorban.app
+package com.hozorban.app
 
 import android.Manifest
 import android.app.Activity
