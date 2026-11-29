@@ -1,7 +1,5 @@
 package com.hozorban.app
 
-// Hozorban location tracking
-
 import android.app.Service
 import android.app.Notification
 import android.app.NotificationChannel
@@ -17,20 +15,34 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.Manifest
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
+import kotlin.concurrent.thread
 
 class LocationTrackingService : Service() {
 
-    private lateinit var locationManager: LocationManager
+    private val supabaseUrl =
+        "https://uvwymekwjcuvfdnestnp.supabase.co"
+
+    private val supabaseKey =
+        "sb_publishable_QT-QJeev0Y7uXCyrPY7Zbw_-CrRsgew"
 
     private val channelId = "hozorban_location"
     private val notificationId = 1001
 
-    private val listener = object : LocationListener {
-        override fun onLocationChanged(location: Location) {
-            val latitude = location.latitude
-            val longitude = location.longitude
+    private lateinit var locationManager: LocationManager
 
-            // ارسال مختصات به Supabase را در مرحله بعد اضافه می‌کنیم.
+    private var accessToken = ""
+
+    private val listener = object : LocationListener {
+
+        override fun onLocationChanged(location: Location) {
+            sendLocation(
+                location.latitude,
+                location.longitude,
+                location.accuracy
+            )
         }
 
         override fun onProviderDisabled(provider: String) {}
@@ -59,6 +71,13 @@ class LocationTrackingService : Service() {
         flags: Int,
         startId: Int
     ): Int {
+
+        accessToken = intent?.getStringExtra("access_token") ?: ""
+
+        if (accessToken.isEmpty()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         val notification = createNotification()
 
@@ -129,12 +148,91 @@ class LocationTrackingService : Service() {
         try {
             locationManager.requestLocationUpdates(
                 LocationManager.GPS_PROVIDER,
-                60000L,
-                20f,
+                300000L,
+                0f,
                 listener
             )
         } catch (e: Exception) {
+            android.util.Log.e(
+                "Hozorban",
+                "GPS error: ${e.message}"
+            )
             stopSelf()
+        }
+    }
+
+    private fun sendLocation(
+        latitude: Double,
+        longitude: Double,
+        accuracy: Float
+    ) {
+
+        thread {
+
+            var connection: HttpURLConnection? = null
+
+            try {
+
+                val body = JSONObject()
+                body.put("p_latitude", latitude)
+                body.put("p_longitude", longitude)
+                body.put("p_accuracy", accuracy.toDouble())
+
+                connection =
+                    URL("$supabaseUrl/rest/v1/rpc/record_location_ping")
+                        .openConnection() as HttpURLConnection
+
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 15000
+                connection.readTimeout = 15000
+
+                connection.setRequestProperty(
+                    "apikey",
+                    supabaseKey
+                )
+
+                connection.setRequestProperty(
+                    "Authorization",
+                    "Bearer $accessToken"
+                )
+
+                connection.setRequestProperty(
+                    "Content-Type",
+                    "application/json"
+                )
+
+                connection.doOutput = true
+
+                connection.outputStream.use {
+                    it.write(
+                        body.toString().toByteArray(Charsets.UTF_8)
+                    )
+                }
+
+                val responseCode = connection.responseCode
+
+                android.util.Log.i(
+                    "Hozorban",
+                    "Location upload response: $responseCode"
+                )
+
+                if (responseCode !in 200..299) {
+                    android.util.Log.e(
+                        "Hozorban",
+                        "Upload failed: $responseCode"
+                    )
+                }
+
+            } catch (e: Exception) {
+
+                android.util.Log.e(
+                    "Hozorban",
+                    "Location error: ${e.message}"
+                )
+
+            } finally {
+                connection?.disconnect()
+            }
         }
     }
 
