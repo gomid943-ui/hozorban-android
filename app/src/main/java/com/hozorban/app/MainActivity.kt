@@ -1,4 +1,4 @@
-package com.hozorban.app
+مpackage com.hozorban.app
 
 import android.Manifest
 import android.app.Activity
@@ -247,7 +247,9 @@ private fun startTracking() {
     }
 
     val serviceIntent =
-        Intent(this, LocationTrackingService::class.java)
+    Intent(this, LocationTrackingService::class.java)
+
+serviceIntent.putExtra("access_token", accessToken)
 
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
