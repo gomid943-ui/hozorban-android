@@ -72,17 +72,26 @@ object SupabaseApi {
 
     // ---------- HTTP ----------
 
-    fun request(path: String, body: String, token: String?): String {
+    fun request(
+        path: String,
+        body: String?,
+        token: String?,
+        method: String = "POST",
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String {
         val c = URL(URL_BASE + path).openConnection() as HttpURLConnection
         try {
-            c.requestMethod = "POST"
+            c.requestMethod = method
             c.connectTimeout = 15000
             c.readTimeout = 15000
             c.setRequestProperty("apikey", KEY)
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("Authorization", "Bearer ${token ?: KEY}")
-            c.doOutput = true
-            c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            for ((k, v) in extraHeaders) c.setRequestProperty(k, v)
+            if (body != null) {
+                c.doOutput = true
+                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
 
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
@@ -92,6 +101,15 @@ object SupabaseApi {
         } finally {
             c.disconnect()
         }
+    }
+
+    /** User id (the "sub" claim) read from the access token. */
+    fun userId(token: String): String? = try {
+        val payload = token.split(".")[1]
+        val bytes = android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+        JSONObject(String(bytes, Charsets.UTF_8)).optString("sub").ifEmpty { null }
+    } catch (e: Exception) {
+        null
     }
 
     /** Turns Supabase / PostgREST JSON errors into a short Persian message. */
