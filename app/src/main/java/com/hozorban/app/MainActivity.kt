@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var passwordInput: EditText
     private lateinit var loginButton: Button
     private lateinit var logoutButton: Button
+    private lateinit var requestsButton: Button
     private lateinit var checkInButton: Button
     private lateinit var checkOutButton: Button
     private lateinit var statusText: TextView
@@ -75,6 +76,9 @@ class MainActivity : Activity() {
         loginButton = Button(this)
         loginButton.text = "ورود به سامانه"
 
+        requestsButton = Button(this)
+        requestsButton.text = "مرخصی و مأموریت"
+
         logoutButton = Button(this)
         logoutButton.text = "خروج از حساب"
 
@@ -98,6 +102,7 @@ class MainActivity : Activity() {
         layout.addView(loginButton)
         layout.addView(checkInButton)
         layout.addView(checkOutButton)
+        layout.addView(requestsButton)
         layout.addView(locationText)
         layout.addView(statusText)
         layout.addView(logoutButton)
@@ -110,6 +115,7 @@ class MainActivity : Activity() {
 
         loginButton.setOnClickListener { login() }
         logoutButton.setOnClickListener { logout() }
+        requestsButton.setOnClickListener { startActivity(Intent(this, RequestsActivity::class.java)) }
         checkInButton.setOnClickListener { recordAttendance("check_in") }
         checkOutButton.setOnClickListener { recordAttendance("check_out") }
 
@@ -139,6 +145,7 @@ class MainActivity : Activity() {
         loginButton.visibility = if (on) View.GONE else View.VISIBLE
         checkInButton.visibility = if (on) View.VISIBLE else View.GONE
         checkOutButton.visibility = if (on) View.VISIBLE else View.GONE
+        requestsButton.visibility = if (on) View.VISIBLE else View.GONE
         logoutButton.visibility = if (on) View.VISIBLE else View.GONE
         locationText.visibility = if (on) View.VISIBLE else View.GONE
 
