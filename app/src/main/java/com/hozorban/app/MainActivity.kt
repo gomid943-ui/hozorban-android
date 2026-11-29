@@ -251,6 +251,8 @@ private fun startTracking() {
 
 serviceIntent.putExtra("access_token", accessToken)
 
+statusText.text = "طول توکن ارسالی: ${accessToken.length}"
+
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(serviceIntent)
