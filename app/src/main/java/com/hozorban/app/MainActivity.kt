@@ -152,13 +152,17 @@ private fun login() {
         }
     }
 }
-
 private fun requestLocation() {
-    if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-        != PackageManager.PERMISSION_GRANTED &&
-        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
-        != PackageManager.PERMISSION_GRANTED
-    ) {
+
+    val fineGranted =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    val coarseGranted =
+        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    if (!fineGranted && !coarseGranted) {
         requestPermissions(
             arrayOf(
                 Manifest.permission.ACCESS_FINE_LOCATION,
@@ -166,6 +170,33 @@ private fun requestLocation() {
             ),
             permissionCode
         )
+        return
+    }
+
+    val backgroundGranted =
+        if (Build.VERSION.SDK_INT >= 29) {
+            checkSelfPermission(
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+    if (!backgroundGranted) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("دسترسی موقعیت در پس‌زمینه")
+            .setMessage(
+                "برای ثبت موقعیت در زمان کار، دسترسی پس‌زمینه را از تنظیمات فعال کنید."
+            )
+            .setPositiveButton("رفتن به تنظیمات") { _, _ ->
+                val intent = Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            }
+            .setNegativeButton("بعداً", null)
+            .show()
         return
     }
 
@@ -196,7 +227,6 @@ private fun requestLocation() {
             },
             mainLooper
         )
-
     } catch (e: Exception) {
         locationText.text = "دریافت موقعیت ناموفق بود."
     }
