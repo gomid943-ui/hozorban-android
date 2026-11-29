@@ -1,9 +1,10 @@
 package com.hozorban.app
 
-import android.app.Service
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,224 +15,165 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.Manifest
-import java.net.HttpURLConnection
-import java.net.URL
+import android.util.Log
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
 class LocationTrackingService : Service() {
 
-    private val supabaseUrl =
-        "https://uvwymekwjcuvfdnestnp.supabase.co"
-
-    private val supabaseKey =
-        "sb_publishable_QT-QJeev0Y7uXCyrPY7Zbw_-CrRsgew"
-
-    private val channelId = "hozorban_location"
-    private val notificationId = 1001
+    companion object {
+        private const val TAG = "Hozorban"
+        private const val CHANNEL_ID = "hozorban_location"
+        private const val NOTIFICATION_ID = 1001
+        private const val INTERVAL_MS = 5 * 60 * 1000L
+        // GPS and network listeners are both registered: ignore a fix that arrives too soon after a sent one.
+        private const val MIN_SEND_GAP_MS = 4 * 60 * 1000L
+        private const val FRESH_LAST_KNOWN_MS = 2 * 60 * 1000L
+    }
 
     private lateinit var locationManager: LocationManager
-
-    private var accessToken = ""
+    private var lastSentAt = 0L
+    private var listening = false
 
     private val listener = object : LocationListener {
-
         override fun onLocationChanged(location: Location) {
-            sendLocation(
-                location.latitude,
-                location.longitude,
-                location.accuracy
-            )
+            val now = System.currentTimeMillis()
+            if (now - lastSentAt < MIN_SEND_GAP_MS) return
+            lastSentAt = now
+            sendLocation(location.latitude, location.longitude, location.accuracy)
         }
 
         override fun onProviderDisabled(provider: String) {}
-
         override fun onProviderEnabled(provider: String) {}
 
-        @Deprecated("Deprecated")
-        override fun onStatusChanged(
-            provider: String?,
-            status: Int,
-            extras: Bundle?
-        ) {}
+        @Deprecated("Deprecated in API 29")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     }
 
     override fun onCreate() {
         super.onCreate()
-
-        locationManager =
-            getSystemService(Context.LOCATION_SERVICE) as LocationManager
-
+        locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         createNotificationChannel()
     }
 
-    override fun onStartCommand(
-        intent: Intent?,
-        flags: Int,
-        startId: Int
-    ): Int {
-
-        accessToken = intent?.getStringExtra("access_token") ?: ""
-
-        if (accessToken.isEmpty()) {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // The session (access + refresh token) lives in SupabaseApi's private storage, so the
+        // token never expires in the middle of a long shift and is not passed around in Intents.
+        if (!SupabaseApi.hasSession(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val notification = createNotification()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                notificationId,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-        } else {
-            startForeground(notificationId, notification)
+        try {
+            val notification = createNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "startForeground failed: ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         startLocationUpdates()
-
         return START_NOT_STICKY
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                channelId,
-                "موقعیت‌یابی حضوربان",
-                NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, "موقعیت‌یابی حضوربان", NotificationManager.IMPORTANCE_LOW
             )
-
-            val manager =
-                getSystemService(NotificationManager::class.java)
-
-            manager.createNotificationChannel(channel)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     private fun createNotification(): Notification {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, channelId)
-                .setContentTitle("حضوربان")
-                .setContentText("موقعیت‌یابی در زمان کاری فعال است.")
-                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-                .setOngoing(true)
-                .build()
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
-                .setContentTitle("حضوربان")
-                .setContentText("موقعیت‌یابی در زمان کاری فعال است.")
-                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-                .setOngoing(true)
-                .build()
         }
+        return builder
+            .setContentTitle("حضوربان")
+            .setContentText("موقعیت‌یابی در زمان کاری فعال است.")
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setOngoing(true)
+            .build()
     }
 
     private fun startLocationUpdates() {
+        if (listening) return
 
-        val fineGranted =
-            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-                PackageManager.PERMISSION_GRANTED
-
-        val coarseGranted =
-            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
-                PackageManager.PERMISSION_GRANTED
-
-        if (!fineGranted && !coarseGranted) {
+        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) {
             stopSelf()
             return
         }
 
         try {
-            locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER,
-                300000L,
-                0f,
-                listener
-            )
+            // GPS needs the fine permission; the network provider works indoors and with coarse only.
+            if (fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, INTERVAL_MS, 0f, listener)
+                listening = true
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, INTERVAL_MS, 0f, listener)
+                listening = true
+            }
+
+            if (!listening) {
+                Log.e(TAG, "No location provider is enabled")
+                stopSelf()
+                return
+            }
+
+            // Send something right away instead of waiting a full interval for the first fix.
+            val last = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .mapNotNull { p ->
+                    try { locationManager.getLastKnownLocation(p) } catch (e: SecurityException) { null }
+                }
+                .filter { System.currentTimeMillis() - it.time < FRESH_LAST_KNOWN_MS }
+                .minByOrNull { it.accuracy }
+            if (last != null) {
+                lastSentAt = System.currentTimeMillis()
+                sendLocation(last.latitude, last.longitude, last.accuracy)
+            }
         } catch (e: Exception) {
-            android.util.Log.e(
-                "Hozorban",
-                "GPS error: ${e.message}"
-            )
+            Log.e(TAG, "Location updates error: ${e.message}")
             stopSelf()
         }
     }
 
-    private fun sendLocation(
-        latitude: Double,
-        longitude: Double,
-        accuracy: Float
-    ) {
-
+    private fun sendLocation(latitude: Double, longitude: Double, accuracy: Float) {
         thread {
-
-            var connection: HttpURLConnection? = null
-
             try {
+                // validToken() refreshes the access token when it is close to expiry.
+                val token = SupabaseApi.validToken(applicationContext)
+                if (token == null) {
+                    if (!SupabaseApi.hasSession(applicationContext)) stopSelf() // session revoked / account disabled
+                    return@thread
+                }
 
                 val body = JSONObject()
-                body.put("p_latitude", latitude)
-                body.put("p_longitude", longitude)
-                body.put("p_accuracy", accuracy.toDouble())
+                    .put("p_latitude", latitude)
+                    .put("p_longitude", longitude)
+                    .put("p_accuracy", accuracy.toDouble())
 
-                connection =
-                    URL("$supabaseUrl/rest/v1/rpc/record_location_ping")
-                        .openConnection() as HttpURLConnection
+                val response = SupabaseApi.request("/rest/v1/rpc/record_location_ping", body.toString(), token)
+                Log.i(TAG, "Location uploaded")
 
-                connection.requestMethod = "POST"
-                connection.connectTimeout = 15000
-                connection.readTimeout = 15000
-
-                connection.setRequestProperty(
-                    "apikey",
-                    supabaseKey
-                )
-
-                connection.setRequestProperty(
-                    "Authorization",
-                    "Bearer $accessToken"
-                )
-
-                connection.setRequestProperty(
-                    "Content-Type",
-                    "application/json"
-                )
-
-                connection.doOutput = true
-
-                connection.outputStream.use {
-                    it.write(
-                        body.toString().toByteArray(Charsets.UTF_8)
-                    )
-                }
-
-                val responseCode = connection.responseCode
-
-                android.util.Log.i(
-                    "Hozorban",
-                    "Location upload response: $responseCode"
-                )
-
-                if (responseCode !in 200..299) {
-                    android.util.Log.e(
-                        "Hozorban",
-                        "Upload failed: $responseCode"
-                    )
-                }
-
+                // The shift is over (checked out elsewhere, or by the admin): stop the service.
+                if (JSONObject(response).optString("reason") == "no_open_check_in") stopSelf()
+            } catch (e: SupabaseApi.ApiException) {
+                Log.e(TAG, "Upload failed (${e.code}): ${e.message}")
+                if (e.code == 401 || e.code == 403) stopSelf()
             } catch (e: Exception) {
-
-                android.util.Log.e(
-                    "Hozorban",
-                    "Location error: ${e.message}"
-                )
-
-            } finally {
-                connection?.disconnect()
+                Log.e(TAG, "Location error: ${e.message}")
             }
         }
     }
@@ -241,11 +183,9 @@ class LocationTrackingService : Service() {
             locationManager.removeUpdates(listener)
         } catch (e: Exception) {
         }
-
+        listening = false
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        return null
-    }
+    override fun onBind(intent: Intent?): IBinder? = null
 }
