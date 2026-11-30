@@ -43,11 +43,38 @@ class LocationTrackingService : Service() {
             sendLocation(location.latitude, location.longitude, location.accuracy)
         }
 
-        override fun onProviderDisabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {
+            // GPS (or all location) switched off while working: warn the manager.
+            val gpsOff = provider == LocationManager.GPS_PROVIDER
+            val allOff = !isEnabled(LocationManager.GPS_PROVIDER) && !isEnabled(LocationManager.NETWORK_PROVIDER)
+            if (gpsOff || allOff) reportIssue("gps_off", "GPS یا موقعیت مکانی گوشی خاموش شد")
+        }
         override fun onProviderEnabled(provider: String) {}
 
         @Deprecated("Deprecated in API 29")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    }
+
+    private var lastIssueAt = 0L
+
+    private fun isEnabled(provider: String): Boolean =
+        try { locationManager.isProviderEnabled(provider) } catch (e: Exception) { false }
+
+    /** Tells the server (-> manager's alert list) that tracking has a problem. At most once per 10 minutes. */
+    private fun reportIssue(kind: String, message: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastIssueAt < 10 * 60 * 1000L) return
+        lastIssueAt = now
+        val ctx = applicationContext
+        thread {
+            try {
+                val token = SupabaseApi.validToken(ctx) ?: return@thread
+                val body = JSONObject().put("p_kind", kind).put("p_message", message)
+                SupabaseApi.request("/rest/v1/rpc/report_gps_issue", body.toString(), token)
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not report issue: ${e.message}")
+            }
+        }
     }
 
     override fun onCreate() {
@@ -111,6 +138,7 @@ class LocationTrackingService : Service() {
         val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!fine && !coarse) {
+            reportIssue("permission_denied", "دسترسی موقعیت برنامه قطع شده است")
             stopSelf()
             return
         }
@@ -128,6 +156,7 @@ class LocationTrackingService : Service() {
 
             if (!listening) {
                 Log.e(TAG, "No location provider is enabled")
+                reportIssue("gps_off", "GPS یا موقعیت مکانی گوشی خاموش است")
                 stopSelf()
                 return
             }
