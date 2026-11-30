@@ -149,8 +149,27 @@ class RequestsActivity : Activity() {
         leaveTab.setOnClickListener { showTab(true) }
         missionTab.setOnClickListener { showTab(false) }
         showTab(true)
+    }
 
-        loadHistory()
+    // The manager approves or rejects on the web panel, so the list is reloaded every time the screen
+    // comes back and then every 30 seconds while it stays open.
+    private val refreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val refreshTask = object : Runnable {
+        override fun run() {
+            loadHistory()
+            refreshHandler.postDelayed(this, 30_000L)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshHandler.removeCallbacks(refreshTask)
+        refreshHandler.post(refreshTask)
+    }
+
+    override fun onPause() {
+        refreshHandler.removeCallbacks(refreshTask)
+        super.onPause()
     }
 
     private fun showTab(leave: Boolean) {
@@ -348,8 +367,9 @@ class RequestsActivity : Activity() {
 
     private fun loadHistory() {
         runOnUiThread {
-            listBox.removeAllViews()
-            listBox.addView(TextView(this).apply { text = "در حال دریافت…" })
+            if (listBox.childCount == 0) {
+                listBox.addView(TextView(this).apply { text = "در حال دریافت…" })
+            }
         }
         thread {
             try {
