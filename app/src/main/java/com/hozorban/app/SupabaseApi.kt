@@ -14,6 +14,8 @@ object SupabaseApi {
 
     private const val PREFS = "hozorban_session"
 
+    @Volatile private var cachedEmployeeId: Long? = null
+
     class ApiException(message: String, val code: Int) : Exception(message)
 
     // ---------- session storage (app-private, allowBackup=false) ----------
@@ -29,6 +31,7 @@ object SupabaseApi {
     }
 
     fun clearSession(ctx: Context) {
+        cachedEmployeeId = null
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
@@ -101,6 +104,58 @@ object SupabaseApi {
         } finally {
             c.disconnect()
         }
+    }
+
+
+    // ---------- employee id, storage ----------
+
+    /** The employee row id of the signed-in user (needed for inserts). Call off the main thread. */
+    fun employeeId(token: String): Long {
+        cachedEmployeeId?.let { return it }
+        val uid = userId(token) ?: throw Exception("نشست شما معتبر نیست؛ دوباره وارد شوید.")
+        val arr = org.json.JSONArray(request("/rest/v1/employees?select=id,is_active&user_id=eq.$uid", null, token, "GET"))
+        if (arr.length() == 0) throw Exception("برای این حساب، پرونده کارمندی پیدا نشد.")
+        val row = arr.getJSONObject(0)
+        if (!row.isNull("is_active") && !row.optBoolean("is_active", true)) {
+            throw Exception("حساب شما غیرفعال شده است؛ با مدیر مجموعه تماس بگیرید.")
+        }
+        val id = row.getLong("id")
+        cachedEmployeeId = id
+        return id
+    }
+
+    /** Uploads a file to a private storage bucket. */
+    fun uploadObject(bucket: String, path: String, bytes: ByteArray, contentType: String, token: String) {
+        val c = URL("$URL_BASE/storage/v1/object/$bucket/$path").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 15000
+            c.readTimeout = 60000
+            c.setRequestProperty("apikey", KEY)
+            c.setRequestProperty("Authorization", "Bearer $token")
+            c.setRequestProperty("Content-Type", contentType)
+            c.setFixedLengthStreamingMode(bytes.size)
+            c.doOutput = true
+            c.outputStream.use { it.write(bytes) }
+            val code = c.responseCode
+            if (code !in 200..299) {
+                val text = c.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                throw ApiException(friendlyError(text, code), code)
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun deleteObject(bucket: String, path: String, token: String) {
+        try { request("/storage/v1/object/$bucket/$path", null, token, "DELETE") } catch (e: Exception) {}
+    }
+
+    /** A temporary (1 hour) download address of a private file. */
+    fun signedUrl(bucket: String, path: String, token: String): String {
+        val res = request("/storage/v1/object/sign/$bucket/$path", JSONObject().put("expiresIn", 3600).toString(), token)
+        val signed = JSONObject(res).getString("signedURL")
+        return URL_BASE + "/storage/v1" + signed
     }
 
     /** User id (the "sub" claim) read from the access token. */
