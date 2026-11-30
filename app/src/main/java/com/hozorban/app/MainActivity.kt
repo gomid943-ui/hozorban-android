@@ -120,7 +120,7 @@ class MainActivity : Activity() {
 
         loginButton.setOnClickListener { login() }
         logoutButton.setOnClickListener { logout() }
-        reportButton.setOnClickListener { startActivity(Intent(this, DailyReportActivity::class.java)) }
+    reportButton.setOnClickListener { statusText.text = "گزارش پایان روز در نسخه بعدی فعال می‌شود." }
         requestsButton.setOnClickListener { startActivity(Intent(this, RequestsActivity::class.java)) }
         checkInButton.setOnClickListener { recordAttendance("check_in") }
         checkOutButton.setOnClickListener { recordAttendance("check_out") }
