@@ -34,7 +34,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           test -s "$RUNNER_TEMP/release.jks"
         env:
-          KEYSTORE_BASE64: \${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       - name: Build unsigned release APK for pull request
         if: github.event_name == 'pull_request'
         run: gradle assembleRelease
@@ -42,10 +42,10 @@ jobs:
         if: github.event_name != 'pull_request'
         run: gradle assembleRelease
         env:
-          KEYSTORE_FILE: \${{ runner.temp }}/release.jks
-          KEYSTORE_PASSWORD: \${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: hozorban
-          KEY_PASSWORD: \${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         continue-on-error: true
@@ -56,9 +56,9 @@ jobs:
       - name: Publish APK to GitHub Releases
         if: github.event_name != 'pull_request'
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "employee-android-build-\${{ github.run_number }}" \
+          gh release create "employee-android-build-${{ github.run_number }}" \
             "app/build/outputs/apk/release/app-release.apk#Hozorban-Employee.apk" \
-            --title "Hozorban Employee Android \${{ github.run_number }}" \
+            --title "Hozorban Employee Android ${{ github.run_number }}" \
             --notes "Automated signed employee attendance app build from main."
