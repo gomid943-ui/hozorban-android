@@ -1,45 +1,64 @@
-name: Build Hozorban APK
+name: Build Hozorban Employee APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup JDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-
       - name: Restore signing key
-        run: echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+        if: github.event_name != 'pull_request'
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          test -s "$RUNNER_TEMP/release.jks"
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-
+          KEYSTORE_BASE64: \${{ secrets.KEYSTORE_BASE64 }}
+      - name: Build unsigned release APK for pull request
+        if: github.event_name == 'pull_request'
+        run: gradle assembleRelease
       - name: Build signed release APK
+        if: github.event_name != 'pull_request'
         run: gradle assembleRelease
         env:
-          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_FILE: \${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: \${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: hozorban
-          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-
-      - name: Upload APK
+          KEY_PASSWORD: \${{ secrets.KEYSTORE_PASSWORD }}
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
-          name: Hozorban-APK
+          name: Hozorban-Employee-APK
           path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+      - name: Publish APK to GitHub Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          gh release create "employee-android-build-\${{ github.run_number }}" \
+            "app/build/outputs/apk/release/app-release.apk#Hozorban-Employee.apk" \
+            --title "Hozorban Employee Android \${{ github.run_number }}" \
+            --notes "Automated signed employee attendance app build from main."
