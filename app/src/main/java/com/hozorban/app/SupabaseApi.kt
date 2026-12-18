@@ -1,6 +1,14 @@
 package com.hozorban.app
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -13,34 +21,124 @@ object SupabaseApi {
     const val KEY = "sb_publishable_QT-QJeev0Y7uXCyrPY7Zbw_-CrRsgew"
 
     private const val PREFS = "hozorban_session"
+    private const val SESSION_BLOB = "session_blob"
+    private const val SESSION_KEY_ALIAS = "hozorban_employee_session_v1"
 
     @Volatile private var cachedEmployeeId: Long? = null
 
     class ApiException(message: String, val code: Int) : Exception(message)
 
-    // ---------- session storage (app-private, allowBackup=false) ----------
+
+    // ---------- encrypted session storage (Android Keystore; allowBackup=false) ----------
+
+    private fun sessionKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = keyStore.getKey(SESSION_KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                SESSION_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun encryptSession(plainText: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, sessionKey())
+        val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+    }
+
+    private fun decryptSession(encoded: String): String {
+        val combined = Base64.decode(encoded, Base64.NO_WRAP)
+        require(combined.size > 12) { "Invalid encrypted session" }
+        val iv = combined.copyOfRange(0, 12)
+        val encrypted = combined.copyOfRange(12, combined.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, sessionKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(encrypted), Charsets.UTF_8)
+    }
+
+    /** Read encrypted data; migrate legacy plaintext preferences exactly once. */
+    @Synchronized
+    private fun readSession(ctx: Context): JSONObject? {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val encrypted = prefs.getString(SESSION_BLOB, null)
+        if (!encrypted.isNullOrEmpty()) {
+            return try {
+                JSONObject(decryptSession(encrypted))
+            } catch (e: Exception) {
+                prefs.edit().clear().commit()
+                try {
+                    KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(SESSION_KEY_ALIAS)
+                } catch (_: Exception) {}
+                cachedEmployeeId = null
+                null
+            }
+        }
+
+        // One-time migration from the old plaintext SharedPreferences format.
+        val refresh = prefs.getString("refresh_token", null)
+        if (refresh.isNullOrEmpty()) return null
+        return try {
+            val legacy = JSONObject()
+                .put("access_token", prefs.getString("access_token", "") ?: "")
+                .put("refresh_token", refresh)
+                .put("expires_at", prefs.getLong("expires_at", 0L))
+                .put("username", prefs.getString("username", "") ?: "")
+            val blob = encryptSession(legacy.toString())
+            check(prefs.edit().clear().putString(SESSION_BLOB, blob).commit()) {
+                "ذخیره امن نشست انجام نشد."
+            }
+            legacy
+        } catch (e: Exception) {
+            // Never leave a plaintext refresh token behind if migration cannot be secured.
+            prefs.edit().clear().commit()
+            cachedEmployeeId = null
+            null
+        }
+    }
+
+    @Synchronized
+    private fun writeSession(ctx: Context, session: JSONObject) {
+        val blob = encryptSession(session.toString())
+        val saved = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().clear().putString(SESSION_BLOB, blob).commit()
+        check(saved) { "ذخیره امن نشست انجام نشد." }
+    }
 
     fun saveSession(ctx: Context, json: JSONObject, username: String?) {
-        val expiresIn = json.optLong("expires_in", 3600L)
-        val e = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        e.putString("access_token", json.optString("access_token"))
-        e.putString("refresh_token", json.optString("refresh_token"))
-        e.putLong("expires_at", System.currentTimeMillis() + expiresIn * 1000L)
-        if (username != null) e.putString("username", username)
-        e.apply()
+        val previousUsername = if (username == null) savedUsername(ctx) else username
+        val session = JSONObject()
+            .put("access_token", json.optString("access_token"))
+            .put("refresh_token", json.optString("refresh_token"))
+            .put("expires_at", System.currentTimeMillis() + json.optLong("expires_in", 3600L) * 1000L)
+            .put("username", previousUsername ?: "")
+        writeSession(ctx, session)
     }
 
     fun clearSession(ctx: Context) {
         cachedEmployeeId = null
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        try {
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(SESSION_KEY_ALIAS)
+        } catch (_: Exception) {}
     }
 
     fun savedUsername(ctx: Context): String? =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("username", null)
+        readSession(ctx)?.optString("username")?.ifEmpty { null }
 
     fun hasSession(ctx: Context): Boolean =
-        !ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString("refresh_token", null).isNullOrEmpty()
+        !readSession(ctx)?.optString("refresh_token").isNullOrEmpty()
 
     /**
      * Returns a valid access token. Refreshes it (and stores the new pair) when it is about to expire.
@@ -48,13 +146,13 @@ object SupabaseApi {
      */
     @Synchronized
     fun validToken(ctx: Context): String? {
-        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val token = p.getString("access_token", null)
-        val refresh = p.getString("refresh_token", null)
-        val expiresAt = p.getLong("expires_at", 0L)
+        val session = readSession(ctx) ?: return null
+        val token = session.optString("access_token")
+        val refresh = session.optString("refresh_token")
+        val expiresAt = session.optLong("expires_at", 0L)
 
-        if (!token.isNullOrEmpty() && System.currentTimeMillis() < expiresAt - 60_000L) return token
-        if (refresh.isNullOrEmpty()) return null
+        if (token.isNotEmpty() && System.currentTimeMillis() < expiresAt - 60_000L) return token
+        if (refresh.isEmpty()) return null
 
         return try {
             val body = JSONObject().put("refresh_token", refresh)
@@ -64,11 +162,9 @@ object SupabaseApi {
             saveSession(ctx, json, null)
             json.getString("access_token")
         } catch (e: ApiException) {
-            // 400/401/403 = refresh token revoked or account banned: the session is dead.
             if (e.code in 400..403) clearSession(ctx)
             null
         } catch (e: Exception) {
-            // network problem: keep the session and try again later
             null
         }
     }
