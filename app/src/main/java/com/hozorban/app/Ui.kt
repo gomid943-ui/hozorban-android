@@ -19,16 +19,16 @@ import android.widget.TextView
  */
 object Ui {
     const val BLACK = 0xFF000000.toInt()          // real black (logo background, text on gold buttons)
-    const val BG = 0xFFF3F5FA.toInt()             // page background
+    const val BG = 0xFFF5F4EF.toInt()             // page background
     const val PANEL = 0xFFFFFFFF.toInt()          // cards
-    const val BRAND = 0xFF111827.toInt()          // dark header
-    const val BRAND2 = 0xFF243247.toInt()
-    const val GOLD = 0xFF2563EB.toInt()           // accent text / borders on light
-    const val GOLD_BRIGHT = 0xFF7DD3FC.toInt()    // accent on dark header
-    const val GOLD_DARK = 0xFFDCE3EF.toInt()      // soft border of fields
-    const val LINE = 0xFFE7ECF4.toInt()
-    const val TEXT = 0xFF172033.toInt()
-    const val MUTED = 0xFF748096.toInt()
+    const val BRAND = 0xFF101010.toInt()          // dark header
+    const val BRAND2 = 0xFF292929.toInt()
+    const val GOLD = 0xFFE0A900.toInt()           // accent text / borders on light
+    const val GOLD_BRIGHT = 0xFFFFD75A.toInt()    // accent on dark header
+    const val GOLD_DARK = 0xFFE8DFC5.toInt()      // soft border of fields
+    const val LINE = 0xFFEAE6DA.toInt()
+    const val TEXT = 0xFF171717.toInt()
+    const val MUTED = 0xFF77736A.toInt()
     const val ERROR = 0xFFD6403A.toInt()
     const val OK = 0xFF15966A.toInt()
 
@@ -69,7 +69,7 @@ object Ui {
     fun goldButton(b: Button) {
         val c = b.context
         b.background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF60A5FA.toInt(), 0xFF2563EB.toInt())
+            GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFFFD75A.toInt(), 0xFFE2AD18.toInt())
         ).apply { cornerRadius = dp(c, 14).toFloat() }
         b.setTextColor(BLACK)
         b.typeface = Typeface.DEFAULT_BOLD

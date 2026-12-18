@@ -15,7 +15,7 @@
     <application
         android:name=".HozorbanApp"
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_launcher_brand"
         android:label="شرکت برج ایمن رو اختر"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
