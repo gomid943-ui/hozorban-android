@@ -35,7 +35,6 @@ class LocationTrackingService : Service() {
         private const val FRESH_LAST_KNOWN_MS = 2 * 60 * 1000L
         private const val ALERT_CHANNEL = "hozorban_alerts"
         // GPS switched off by the employee for this long -> the server records an exit
-        private const val GPS_OFF_EXIT_MS = 10 * 60 * 1000L
         private const val MAINTENANCE_MS = 5 * 60 * 1000L
         private const val OVERTIME_PROMPT_GAP_MS = 30 * 60 * 1000L
     }
@@ -44,8 +43,15 @@ class LocationTrackingService : Service() {
     private var lastSentAt = 0L
     private var listening = false
     private val handler = Handler(Looper.getMainLooper())
-    private var gpsOffTimer: Runnable? = null
     private var lastOvertimePromptAt = 0L
+    private var lastUploadFailureNoticeAt = 0L
+    private val gpsOffRecoveryLoop = object : Runnable {
+        override fun run() {
+            if (!isEnabled(LocationManager.GPS_PROVIDER)) checkGpsOffAutoCheckout()
+            handler.postDelayed(this, 60_000L)
+        }
+    }
+
     private val maintenanceLoop = object : Runnable {
         override fun run() {
             maintenance()
@@ -67,14 +73,14 @@ class LocationTrackingService : Service() {
             val allOff = !isEnabled(LocationManager.GPS_PROVIDER) && !isEnabled(LocationManager.NETWORK_PROVIDER)
             if (gpsOff || allOff) {
                 reportIssue("gps_off", "GPS یا موقعیت مکانی گوشی خاموش شد")
-                startGpsOffTimer()
+
             }
         }
 
         override fun onProviderEnabled(provider: String) {
             // GPS is back: cancel the 10-minute countdown and send a position right away (it also re-enters if an exit was recorded)
             if (isEnabled(LocationManager.GPS_PROVIDER) || isEnabled(LocationManager.NETWORK_PROVIDER)) {
-                cancelGpsOffTimer()
+
                 sendBestKnownLocation()
             }
         }
@@ -105,31 +111,19 @@ class LocationTrackingService : Service() {
         }
     }
 
-    private fun startGpsOffTimer() {
-        if (gpsOffTimer != null) return
-        val r = Runnable {
-            gpsOffTimer = null
-            if (isEnabled(LocationManager.GPS_PROVIDER)) return@Runnable
-            val ctx = applicationContext
-            thread {
-                try {
-                    val token = SupabaseApi.validToken(ctx) ?: return@thread
-                    val res = JSONObject(SupabaseApi.request("/rest/v1/rpc/gps_off_auto_checkout", "{}", token))
-                    if (res.optBoolean("success", false)) {
-                        notifyUser(2001, "خروج ثبت شد", "GPS بیش از ۱۰ دقیقه خاموش بود. با روشن‌شدن GPS ورود مجدد ثبت می‌شود.", null)
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "gps_off_auto_checkout failed: ${e.message}")
+    private fun checkGpsOffAutoCheckout() {
+        val ctx = applicationContext
+        thread {
+            try {
+                val token = SupabaseApi.validToken(ctx) ?: return@thread
+                val res = JSONObject(SupabaseApi.request("/rest/v1/rpc/gps_off_auto_checkout", "{}", token))
+                if (res.optBoolean("success", false)) {
+                    notifyUser(2001, "خروج ثبت شد", "GPS بیش از ۱۰ دقیقه خاموش بود. با روشن‌شدن GPS ورود مجدد ثبت می‌شود.", null)
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "gps_off_auto_checkout failed: ${e.message}")
             }
         }
-        gpsOffTimer = r
-        handler.postDelayed(r, GPS_OFF_EXIT_MS)
-    }
-
-    private fun cancelGpsOffTimer() {
-        gpsOffTimer?.let { handler.removeCallbacks(it) }
-        gpsOffTimer = null
     }
 
     private fun sendBestKnownLocation() {
@@ -247,7 +241,9 @@ class LocationTrackingService : Service() {
         startLocationUpdates()
         handler.removeCallbacks(maintenanceLoop)
         handler.postDelayed(maintenanceLoop, 60_000L)
-        return START_NOT_STICKY
+        handler.removeCallbacks(gpsOffRecoveryLoop)
+        handler.postDelayed(gpsOffRecoveryLoop, 60_000L)
+        return START_STICKY
     }
 
     private fun createNotificationChannel() {
@@ -301,7 +297,7 @@ class LocationTrackingService : Service() {
             }
             if (!isEnabled(LocationManager.GPS_PROVIDER)) {
                 reportIssue("gps_off", "GPS گوشی خاموش است")
-                startGpsOffTimer()
+
             }
 
             // Send something right away instead of waiting a full interval for the first fix.
@@ -352,15 +348,33 @@ class LocationTrackingService : Service() {
                 }
             } catch (e: SupabaseApi.ApiException) {
                 Log.e(TAG, "Upload failed (${e.code}): ${e.message}")
+                lastSentAt = 0L
+                showUploadFailureIfNeeded(e.message ?: "خطای ارتباط با سرور")
                 if (e.code == 401 || e.code == 403) stopSelf()
             } catch (e: Exception) {
                 Log.e(TAG, "Location error: ${e.message}")
+                lastSentAt = 0L
+                showUploadFailureIfNeeded(e.message ?: "خطای نامشخص")
             }
         }
     }
 
+    /** Show a rate-limited warning when a location upload fails. */
+    @Synchronized
+    private fun showUploadFailureIfNeeded(message: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastUploadFailureNoticeAt < 15 * 60 * 1000L) return
+        lastUploadFailureNoticeAt = now
+        notifyUser(
+            2006,
+            "ثبت موقعیت ناموفق بود",
+            "ارسال موقعیت به سرور انجام نشد. اینترنت و دسترسی موقعیت‌یابی را بررسی کنید. جزئیات: $message",
+            null
+        )
+    }
+
     override fun onDestroy() {
-        cancelGpsOffTimer()
+
         handler.removeCallbacks(maintenanceLoop)
         try {
             locationManager.removeUpdates(listener)
