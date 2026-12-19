@@ -359,6 +359,20 @@ class LocationTrackingService : Service() {
         }
     }
 
+    /** Show a rate-limited warning when a location upload fails. */
+    @Synchronized
+    private fun showUploadFailureIfNeeded(message: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastUploadFailureNoticeAt < 15 * 60 * 1000L) return
+        lastUploadFailureNoticeAt = now
+        notifyUser(
+            2006,
+            "ثبت موقعیت ناموفق بود",
+            "ارسال موقعیت به سرور انجام نشد. اینترنت و دسترسی موقعیت‌یابی را بررسی کنید. جزئیات: $message",
+            null
+        )
+    }
+
     override fun onDestroy() {
 
         handler.removeCallbacks(maintenanceLoop)
