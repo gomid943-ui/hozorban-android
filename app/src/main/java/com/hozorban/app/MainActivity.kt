@@ -172,7 +172,7 @@ class MainActivity : Activity() {
 
         Ui.field(usernameInput); Ui.field(passwordInput); Ui.goldButton(loginButton)
         loginButton.setOnClickListener { login() }
-        resendButton.setOnClickListener { requestOtp(pendingUsername) }
+        resendButton.setOnClickListener { requestOtp(pendingPhone) }
         col.addView(card, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), dp(-22), dp(20), dp(24)) })
 
         val scroll = ScrollView(this)
