@@ -75,7 +75,16 @@ object SupabaseApi {
         val encrypted = prefs.getString(SESSION_BLOB, null)
         if (!encrypted.isNullOrEmpty()) {
             return try {
-                JSONObject(decryptSession(encrypted))
+                val session = JSONObject(decryptSession(encrypted))
+                // Sessions created before the first-login OTP requirement must be re-verified once.
+                if (!session.optBoolean("otp_verified", false)) {
+                    prefs.edit().clear().commit()
+                    try {
+                        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(SESSION_KEY_ALIAS)
+                    } catch (_: Exception) {}
+                    cachedEmployeeId = null
+                    null
+                } else session
             } catch (e: Exception) {
                 prefs.edit().clear().commit()
                 try {
@@ -86,26 +95,14 @@ object SupabaseApi {
             }
         }
 
-        // One-time migration from the old plaintext SharedPreferences format.
-        val refresh = prefs.getString("refresh_token", null)
-        if (refresh.isNullOrEmpty()) return null
-        return try {
-            val legacy = JSONObject()
-                .put("access_token", prefs.getString("access_token", "") ?: "")
-                .put("refresh_token", refresh)
-                .put("expires_at", prefs.getLong("expires_at", 0L))
-                .put("username", prefs.getString("username", "") ?: "")
-            val blob = encryptSession(legacy.toString())
-            check(prefs.edit().clear().putString(SESSION_BLOB, blob).commit()) {
-                "ذخیره امن نشست انجام نشد."
-            }
-            legacy
-        } catch (e: Exception) {
-            // Never leave a plaintext refresh token behind if migration cannot be secured.
+        // Legacy plaintext sessions predate OTP verification and must not bypass the new first-login check.
+        val legacyRefresh = prefs.getString("refresh_token", null)
+        if (!legacyRefresh.isNullOrEmpty()) {
             prefs.edit().clear().commit()
             cachedEmployeeId = null
-            null
+            return null
         }
+        return null
     }
 
     @Synchronized
@@ -123,6 +120,7 @@ object SupabaseApi {
             .put("refresh_token", json.optString("refresh_token"))
             .put("expires_at", System.currentTimeMillis() + json.optLong("expires_in", 3600L) * 1000L)
             .put("username", previousUsername ?: "")
+            .put("otp_verified", true)
         writeSession(ctx, session)
     }
 
@@ -137,8 +135,11 @@ object SupabaseApi {
     fun savedUsername(ctx: Context): String? =
         readSession(ctx)?.optString("username")?.ifEmpty { null }
 
-    fun hasSession(ctx: Context): Boolean =
-        !readSession(ctx)?.optString("refresh_token").isNullOrEmpty()
+    fun hasSession(ctx: Context): Boolean {
+        val session = readSession(ctx) ?: return false
+        return session.optBoolean("otp_verified", false) &&
+            !session.optString("refresh_token").isNullOrEmpty()
+    }
 
     /**
      * Returns a valid access token. Refreshes it (and stores the new pair) when it is about to expire.
@@ -176,13 +177,14 @@ object SupabaseApi {
         body: String?,
         token: String?,
         method: String = "POST",
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        readTimeoutMs: Int = 15000
     ): String {
         val c = URL(URL_BASE + path).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = 15000
-            c.readTimeout = 15000
+            c.readTimeout = readTimeoutMs
             c.setRequestProperty("apikey", KEY)
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("Authorization", "Bearer ${token ?: KEY}")

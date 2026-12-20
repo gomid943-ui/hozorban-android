@@ -29,10 +29,13 @@ class MainActivity : Activity() {
     private lateinit var usernameInput: EditText
     private lateinit var passwordInput: EditText
     private lateinit var loginButton: Button
+    private lateinit var resendButton: Button
     private lateinit var statusText: TextView
     private lateinit var loginBox: View
     private lateinit var homeBox: View
     private var busy = false
+    private var otpRequested = false
+    private var pendingPhone = ""
     private var tasksLabel: TextView? = null
 
     private fun dp(v: Int) = Ui.dp(this, v)
@@ -139,16 +142,22 @@ class MainActivity : Activity() {
         })
 
         usernameInput = EditText(this).apply {
-            hint = "نام کاربری"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            hint = "شماره موبایل ثبت‌شده"
+            inputType = InputType.TYPE_CLASS_PHONE
             setSingleLine()
         }
         passwordInput = EditText(this).apply {
-            hint = "رمز عبور"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = "کد ۶ رقمی پیامک‌شده"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setSingleLine()
+            visibility = View.GONE
         }
-        loginButton = Button(this).apply { text = "ورود به سامانه"; textSize = 18f }
+        loginButton = Button(this).apply { text = "ارسال کد یک‌بارمصرف"; textSize = 18f }
+        resendButton = Button(this).apply {
+            text = "ارسال مجدد کد"
+            textSize = 13f
+            visibility = View.GONE
+        }
         statusText = TextView(this).apply {
             gravity = Gravity.CENTER
             setTextColor(Ui.MUTED)
@@ -158,10 +167,12 @@ class MainActivity : Activity() {
         card.addView(usernameInput, lp())
         card.addView(passwordInput, lp())
         card.addView(loginButton, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) })
+        card.addView(resendButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(4) })
         card.addView(statusText)
 
         Ui.field(usernameInput); Ui.field(passwordInput); Ui.goldButton(loginButton)
         loginButton.setOnClickListener { login() }
+        resendButton.setOnClickListener { requestOtp(pendingPhone) }
         col.addView(card, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), dp(-22), dp(20), dp(24)) })
 
         val scroll = ScrollView(this)
@@ -373,28 +384,109 @@ class MainActivity : Activity() {
         loginButton.isEnabled = !busy
     }
 
+    private fun asciiDigits(value: String): String = value.map { ch ->
+        when (ch) {
+            '۰' -> '0'; '۱' -> '1'; '۲' -> '2'; '۳' -> '3'; '۴' -> '4'
+            '۵' -> '5'; '۶' -> '6'; '۷' -> '7'; '۸' -> '8'; '۹' -> '9'
+            '٠' -> '0'; '١' -> '1'; '٢' -> '2'; '٣' -> '3'; '٤' -> '4'
+            '٥' -> '5'; '٦' -> '6'; '٧' -> '7'; '٨' -> '8'; '٩' -> '9'
+            else -> ch
+        }
+    }.joinToString("")
+
     private fun login() {
-        val username = usernameInput.text.toString().trim().lowercase()
-        val password = passwordInput.text.toString()
-        if (username.isEmpty() || password.isEmpty()) {
-            statusText.setTextColor(Ui.ERROR)
-            statusText.text = "نام کاربری و رمز عبور را وارد کنید."
+        if (!otpRequested) {
+            val phone = asciiDigits(usernameInput.text.toString()).filter { it.isDigit() }
+            if (phone.length < 10) {
+                statusText.setTextColor(Ui.ERROR)
+                statusText.text = "شماره موبایل ثبت‌شده را وارد کنید."
+                return
+            }
+            pendingPhone = phone
+            requestOtp(phone)
             return
         }
-        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(passwordInput.windowToken, 0)
+
+        val code = asciiDigits(passwordInput.text.toString()).filter { it.isDigit() }
+        if (code.length != 6) {
+            statusText.setTextColor(Ui.ERROR)
+            statusText.text = "کد پیامکی باید ۶ رقم باشد."
+            return
+        }
+        verifyOtp(pendingPhone, code)
+    }
+
+    private fun requestOtp(phone: String) {
+        if (busy) return
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(usernameInput.windowToken, 0)
         statusText.setTextColor(Ui.MUTED)
-        statusText.text = "در حال بررسی اطلاعات..."
-        busy = true; loginButton.isEnabled = false
+        statusText.text = "در حال ارسال کد به شماره ثبت‌شده..."
+        busy = true
+        loginButton.isEnabled = false
+        resendButton.isEnabled = false
+
+        thread {
+            try {
+                val body = JSONObject().put("action", "request").put("phone", phone)
+                val response = SupabaseApi.request(
+                    "/functions/v1/employee-login-otp", body.toString(), null,
+                    readTimeoutMs = 35000
+                )
+                val result = JSONObject(response)
+                val masked = result.optString("masked_phone")
+                runOnUiThread {
+                    otpRequested = true
+                    pendingPhone = phone
+                    usernameInput.isEnabled = false
+                    passwordInput.visibility = View.VISIBLE
+                    passwordInput.requestFocus()
+                    loginButton.text = "تأیید کد و ورود"
+                    resendButton.visibility = View.VISIBLE
+                    statusText.setTextColor(Ui.MUTED)
+                    statusText.text = if (masked.isNotEmpty())
+                        "کد ورود به شماره ثبت‌شده $masked ارسال شد."
+                    else "کد ورود به شماره ثبت‌شده ارسال شد."
+                    busy = false
+                    loginButton.isEnabled = true
+                    resendButton.isEnabled = true
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusText.setTextColor(Ui.ERROR)
+                    statusText.text = otpErrorMessage(e.message ?: "")
+                    busy = false
+                    loginButton.isEnabled = true
+                    resendButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun verifyOtp(phone: String, code: String) {
+        if (busy) return
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(passwordInput.windowToken, 0)
+        statusText.setTextColor(Ui.MUTED)
+        statusText.text = "در حال بررسی کد..."
+        busy = true
+        loginButton.isEnabled = false
+        resendButton.isEnabled = false
 
         thread {
             try {
                 val body = JSONObject()
-                    .put("email", "$username@hozorban-login.invalid")
-                    .put("password", password)
-                val response = SupabaseApi.request("/auth/v1/token?grant_type=password", body.toString(), null)
-                val json = JSONObject(response)
-                if (json.optString("access_token").isEmpty()) throw Exception("ورود ناموفق بود.")
-                SupabaseApi.saveSession(applicationContext, json, username)
+                    .put("action", "verify")
+                    .put("phone", phone)
+                    .put("code", code)
+                val response = SupabaseApi.request(
+                    "/functions/v1/employee-login-otp", body.toString(), null
+                )
+                val session = JSONObject(response)
+                if (session.optString("access_token").isEmpty() ||
+                    session.optString("refresh_token").isEmpty()
+                ) throw Exception("نشست ورود از سرور دریافت نشد.")
+                SupabaseApi.saveSession(applicationContext, session, phone)
                 runOnUiThread {
                     passwordInput.setText("")
                     statusText.text = ""
@@ -404,12 +496,32 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     statusText.setTextColor(Ui.ERROR)
-                    statusText.text = "خطا: ${e.message}"
+                    statusText.text = otpErrorMessage(e.message ?: "")
                     busy = false
                     loginButton.isEnabled = true
+                    resendButton.isEnabled = true
                 }
             }
         }
+    }
+
+    private fun otpErrorMessage(raw: String): String = when {
+        raw.contains("phone_not_registered") ->
+            "برای این حساب شماره موبایل ثبت نشده است؛ مدیر باید شماره را در سامانه ثبت کند."
+        raw.contains("sms_delivery_failed") || raw.contains("sms_unavailable") ->
+            "ارسال پیامک انجام نشد. کمی بعد دوباره تلاش کنید یا با مدیر تماس بگیرید."
+        raw.contains("rate_limited") ->
+            "برای ارسال مجدد کد باید کمی صبر کنید. محدودیت ارسال: هر ۶۰ ثانیه و حداکثر ۵ بار در ساعت."
+        raw.contains("code_expired_or_invalid") || raw.contains("invalid_code") ->
+            "کد اشتباه یا منقضی شده است. کد را بررسی یا دوباره درخواست کنید."
+        raw.contains("invalid_account") || raw.contains("inactive_account") ->
+            "حساب کاربری معتبر یا فعال نیست؛ با مدیر تماس بگیرید."
+        raw.contains("account_not_ready") ->
+            "حساب ورود این کارمند کامل نیست؛ با مدیر تماس بگیرید."
+        raw.contains("429") || raw.contains("Too Many Requests") ->
+            "تعداد درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید."
+        raw.isNotBlank() -> "خطا در ورود: $raw"
+        else -> "ورود انجام نشد؛ اتصال اینترنت را بررسی کنید."
     }
 
     private fun logout() {
