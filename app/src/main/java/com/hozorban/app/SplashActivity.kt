@@ -1,113 +1,172 @@
 package com.hozorban.app
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.animation.ObjectAnimator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 
 class SplashActivity : Activity() {
+    private val handler = Handler(Looper.getMainLooper())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(10, 10, 10)
-        window.navigationBarColor = Color.rgb(10, 10, 10)
 
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(10, 10, 10)) }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(Ui.dp(this@SplashActivity, 28), 0, Ui.dp(this@SplashActivity, 28), 0)
+        window.statusBarColor = Color.rgb(8, 8, 8)
+        window.navigationBarColor = Color.rgb(8, 8, 8)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            )
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(8, 8, 8))
         }
 
-        val halo = TextView(this).apply {
-            gravity = Gravity.CENTER
-            text = "ح"
-            textSize = 48f
-            setTextColor(Color.rgb(15, 15, 15))
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+        // Soft golden aura behind the real app icon.
+        val aura = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFFFFD34D.toInt())
-                setStroke(Ui.dp(this@SplashActivity, 5), 0xFF8F6A12.toInt())
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = Ui.dp(this@SplashActivity, 250).toFloat()
+                colors = intArrayOf(0x55FFD34D, 0x22D99A16, 0x00080808)
             }
-            elevation = Ui.dp(this@SplashActivity, 12).toFloat()
         }
-        content.addView(halo, LinearLayout.LayoutParams(Ui.dp(this, 112), Ui.dp(this, 112)).apply {
-            bottomMargin = Ui.dp(this@SplashActivity, 22)
-        })
+        root.addView(aura, FrameLayout.LayoutParams(
+            Ui.dp(this, 360), Ui.dp(this, 360), Gravity.CENTER
+        ))
 
-        content.addView(TextView(this).apply {
+        // Orbiting outline gives motion while leaving the original logo untouched.
+        val orbit = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(Ui.dp(this@SplashActivity, 1), 0x66FFD34D)
+            }
+            alpha = 0.75f
+        }
+        root.addView(orbit, FrameLayout.LayoutParams(
+            Ui.dp(this, 340), Ui.dp(this, 340), Gravity.CENTER
+        ))
+
+        val orbitInner = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(Ui.dp(this@SplashActivity, 1), 0x33FFD34D)
+            }
+            alpha = 0.55f
+        }
+        root.addView(orbitInner, FrameLayout.LayoutParams(
+            Ui.dp(this, 300), Ui.dp(this, 300), Gravity.CENTER
+        ))
+
+        // Use the existing launcher artwork; do not redraw or replace the app icon.
+        val logo = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            setPadding(Ui.dp(this@SplashActivity, 8), Ui.dp(this@SplashActivity, 8),
+                Ui.dp(this@SplashActivity, 8), Ui.dp(this@SplashActivity, 8))
+            elevation = Ui.dp(this@SplashActivity, 18).toFloat()
+        }
+        root.addView(logo, FrameLayout.LayoutParams(
+            Ui.dp(this, 330), Ui.dp(this, 330), Gravity.CENTER
+        ))
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(this@SplashActivity, 28), 0,
+                Ui.dp(this@SplashActivity, 28), Ui.dp(this@SplashActivity, 28))
+        }
+        footer.addView(TextView(this).apply {
             text = "حضوربان"
-            textSize = 29f
+            textSize = 23f
             setTextColor(0xFFFFD34D.toInt())
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(-1, -2))
 
-        content.addView(TextView(this).apply {
+        footer.addView(TextView(this).apply {
             text = "مدیریت هوشمند حضور و تردد"
-            textSize = 14f
+            textSize = 12f
             setTextColor(0xFFB8B4A8.toInt())
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@SplashActivity, 9), 0, Ui.dp(this@SplashActivity, 34))
+            setPadding(0, Ui.dp(this@SplashActivity, 5), 0, Ui.dp(this@SplashActivity, 17))
         }, LinearLayout.LayoutParams(-1, -2))
 
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
             indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFFFD34D.toInt())
         }
-        content.addView(progress, LinearLayout.LayoutParams(Ui.dp(this, 150), Ui.dp(this, 4)).apply {
-            bottomMargin = Ui.dp(this@SplashActivity, 14)
-        })
-        content.addView(TextView(this).apply {
-            text = "در حال آماده‌سازی فضای کاری…"
-            textSize = 12f
-            setTextColor(0xFF88847A.toInt())
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, -2))
+        footer.addView(progress, LinearLayout.LayoutParams(
+            Ui.dp(this, 132), Ui.dp(this, 3)
+        ).apply { gravity = Gravity.CENTER })
 
-        root.addView(content, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
-        root.addView(TextView(this).apply {
-            text = "HOZORBAN  •  SECURE ATTENDANCE"
-            textSize = 9f
-            letterSpacing = 0.16f
-            setTextColor(0xFF68645B.toInt())
-            gravity = Gravity.CENTER
-        }, FrameLayout.LayoutParams(-1, Ui.dp(this, 44), Gravity.BOTTOM))
+        root.addView(footer, FrameLayout.LayoutParams(
+            -1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ))
 
         setContentView(root)
-        ObjectAnimator.ofFloat(halo, "scaleX", 0.92f, 1.06f, 0.98f, 1f).apply {
-            duration = 1800
-            repeatCount = ObjectAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-            start()
-        }
-        ObjectAnimator.ofFloat(halo, "scaleY", 0.92f, 1.06f, 0.98f, 1f).apply {
-            duration = 1800
-            repeatCount = ObjectAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-            start()
-        }
-        ObjectAnimator.ofFloat(halo, "alpha", 0.82f, 1f).apply {
-            duration = 1100
-            repeatCount = ObjectAnimator.INFINITE
-            repeatMode = ObjectAnimator.REVERSE
-            start()
-        }
 
-        Handler(Looper.getMainLooper()).postDelayed({
+        val pulse = ObjectAnimator.ofFloat(logo, View.SCALE_X, 0.91f, 1.035f, 0.98f, 1f).apply {
+            duration = 2100
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val pulseY = ObjectAnimator.ofFloat(logo, View.SCALE_Y, 0.91f, 1.035f, 0.98f, 1f).apply {
+            duration = 2100
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val auraPulse = ObjectAnimator.ofFloat(aura, View.ALPHA, 0.45f, 1f, 0.65f).apply {
+            duration = 1800
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val orbitSpin = ObjectAnimator.ofFloat(orbit, View.ROTATION, 0f, 360f).apply {
+            duration = 9000
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+        }
+        val innerSpin = ObjectAnimator.ofFloat(orbitInner, View.ROTATION, 360f, 0f).apply {
+            duration = 12000
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+        }
+        pulse.start()
+        pulseY.start()
+        auraPulse.start()
+        orbitSpin.start()
+        innerSpin.start()
+
+        handler.postDelayed({
             startActivity(Intent(this, MainActivity::class.java))
             finish()
-        }, 1900)
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }, 2400)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 }
