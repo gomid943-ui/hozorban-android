@@ -177,13 +177,14 @@ object SupabaseApi {
         body: String?,
         token: String?,
         method: String = "POST",
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        readTimeoutMs: Int = 15000
     ): String {
         val c = URL(URL_BASE + path).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = 15000
-            c.readTimeout = 15000
+            c.readTimeout = readTimeoutMs
             c.setRequestProperty("apikey", KEY)
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("Authorization", "Bearer ${token ?: KEY}")
