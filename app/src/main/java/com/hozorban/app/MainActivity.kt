@@ -35,7 +35,7 @@ class MainActivity : Activity() {
     private lateinit var homeBox: View
     private var busy = false
     private var otpRequested = false
-    private var pendingUsername = ""
+    private var pendingPhone = ""
     private var tasksLabel: TextView? = null
 
     private fun dp(v: Int) = Ui.dp(this, v)
@@ -142,8 +142,8 @@ class MainActivity : Activity() {
         })
 
         usernameInput = EditText(this).apply {
-            hint = "نام کاربری کارمند"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            hint = "شماره موبایل ثبت‌شده"
+            inputType = InputType.TYPE_CLASS_PHONE
             setSingleLine()
         }
         passwordInput = EditText(this).apply {
@@ -384,29 +384,39 @@ class MainActivity : Activity() {
         loginButton.isEnabled = !busy
     }
 
+    private fun asciiDigits(value: String): String = value.map { ch ->
+        when (ch) {
+            '۰' -> '0'; '۱' -> '1'; '۲' -> '2'; '۳' -> '3'; '۴' -> '4'
+            '۵' -> '5'; '۶' -> '6'; '۷' -> '7'; '۸' -> '8'; '۹' -> '9'
+            '٠' -> '0'; '١' -> '1'; '٢' -> '2'; '٣' -> '3'; '٤' -> '4'
+            '٥' -> '5'; '٦' -> '6'; '٧' -> '7'; '٨' -> '8'; '٩' -> '9'
+            else -> ch
+        }
+    }.joinToString("")
+
     private fun login() {
         if (!otpRequested) {
-            val username = usernameInput.text.toString().trim().lowercase()
-            if (username.isEmpty()) {
+            val phone = asciiDigits(usernameInput.text.toString()).filter { it.isDigit() }
+            if (phone.length < 10) {
                 statusText.setTextColor(Ui.ERROR)
-                statusText.text = "نام کاربری را وارد کنید."
+                statusText.text = "شماره موبایل ثبت‌شده را وارد کنید."
                 return
             }
-            pendingUsername = username
-            requestOtp(username)
+            pendingPhone = phone
+            requestOtp(phone)
             return
         }
 
-        val code = passwordInput.text.toString().trim()
-        if (!code.matches(Regex("\\d{6}"))) {
+        val code = asciiDigits(passwordInput.text.toString()).filter { it.isDigit() }
+        if (code.length != 6) {
             statusText.setTextColor(Ui.ERROR)
             statusText.text = "کد پیامکی باید ۶ رقم باشد."
             return
         }
-        verifyOtp(pendingUsername, code)
+        verifyOtp(pendingPhone, code)
     }
 
-    private fun requestOtp(username: String) {
+    private fun requestOtp(phone: String) {
         if (busy) return
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(usernameInput.windowToken, 0)
@@ -418,7 +428,7 @@ class MainActivity : Activity() {
 
         thread {
             try {
-                val body = JSONObject().put("action", "request").put("username", username)
+                val body = JSONObject().put("action", "request").put("phone", phone)
                 val response = SupabaseApi.request(
                     "/functions/v1/employee-login-otp", body.toString(), null
                 )
@@ -426,7 +436,7 @@ class MainActivity : Activity() {
                 val masked = result.optString("masked_phone")
                 runOnUiThread {
                     otpRequested = true
-                    pendingUsername = username
+                    pendingPhone = phone
                     usernameInput.isEnabled = false
                     passwordInput.visibility = View.VISIBLE
                     passwordInput.requestFocus()
@@ -452,7 +462,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun verifyOtp(username: String, code: String) {
+    private fun verifyOtp(phone: String, code: String) {
         if (busy) return
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(passwordInput.windowToken, 0)
@@ -466,7 +476,7 @@ class MainActivity : Activity() {
             try {
                 val body = JSONObject()
                     .put("action", "verify")
-                    .put("username", username)
+                    .put("phone", phone)
                     .put("code", code)
                 val response = SupabaseApi.request(
                     "/functions/v1/employee-login-otp", body.toString(), null
@@ -475,7 +485,7 @@ class MainActivity : Activity() {
                 if (session.optString("access_token").isEmpty() ||
                     session.optString("refresh_token").isEmpty()
                 ) throw Exception("نشست ورود از سرور دریافت نشد.")
-                SupabaseApi.saveSession(applicationContext, session, username)
+                SupabaseApi.saveSession(applicationContext, session, phone)
                 runOnUiThread {
                     passwordInput.setText("")
                     statusText.text = ""
