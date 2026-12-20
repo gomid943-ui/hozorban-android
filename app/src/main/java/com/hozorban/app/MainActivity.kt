@@ -430,7 +430,8 @@ class MainActivity : Activity() {
             try {
                 val body = JSONObject().put("action", "request").put("phone", phone)
                 val response = SupabaseApi.request(
-                    "/functions/v1/employee-login-otp", body.toString(), null
+                    "/functions/v1/employee-login-otp", body.toString(), null,
+                    readTimeoutMs = 35000
                 )
                 val result = JSONObject(response)
                 val masked = result.optString("masked_phone")
