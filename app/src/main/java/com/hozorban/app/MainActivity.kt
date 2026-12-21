@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private var busy = false
     private var otpRequested = false
     private var pendingPhone = ""
+    private var pendingUsername = ""
     private var tasksLabel: TextView? = null
 
     private fun dp(v: Int) = Ui.dp(this, v)
@@ -142,17 +143,16 @@ class MainActivity : Activity() {
         })
 
         usernameInput = EditText(this).apply {
-            hint = "شماره موبایل ثبت‌شده"
-            inputType = InputType.TYPE_CLASS_PHONE
+            hint = "نام کاربری"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setSingleLine()
         }
         passwordInput = EditText(this).apply {
-            hint = "کد ۶ رقمی پیامک‌شده"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "رمز عبور"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine()
-            visibility = View.GONE
         }
-        loginButton = Button(this).apply { text = "ارسال کد یک‌بارمصرف"; textSize = 18f }
+        loginButton = Button(this).apply { text = "ورود و دریافت کد"; textSize = 18f }
         resendButton = Button(this).apply {
             text = "ارسال مجدد کد"
             textSize = 13f
@@ -395,25 +395,72 @@ class MainActivity : Activity() {
     }.joinToString("")
 
     private fun login() {
-        if (!otpRequested) {
-            val phone = asciiDigits(usernameInput.text.toString()).filter { it.isDigit() }
-            if (phone.length < 10) {
+        if (otpRequested) {
+            val code = asciiDigits(passwordInput.text.toString()).filter { it.isDigit() }
+            if (code.length != 6) {
                 statusText.setTextColor(Ui.ERROR)
-                statusText.text = "شماره موبایل ثبت‌شده را وارد کنید."
+                statusText.text = "کد پیامکی باید ۶ رقم باشد."
                 return
             }
-            pendingPhone = phone
-            requestOtp(phone)
+            verifyOtp(pendingPhone, code, pendingUsername)
             return
         }
 
-        val code = asciiDigits(passwordInput.text.toString()).filter { it.isDigit() }
-        if (code.length != 6) {
+        val username = usernameInput.text.toString().trim().lowercase()
+        val password = passwordInput.text.toString()
+        if (username.isEmpty() || password.isEmpty()) {
             statusText.setTextColor(Ui.ERROR)
-            statusText.text = "کد پیامکی باید ۶ رقم باشد."
+            statusText.text = "نام کاربری و رمز عبور را وارد کنید."
             return
         }
-        verifyOtp(pendingPhone, code)
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(passwordInput.windowToken, 0)
+        statusText.setTextColor(Ui.MUTED)
+        statusText.text = "در حال بررسی نام کاربری و رمز عبور..."
+        busy = true
+        loginButton.isEnabled = false
+
+        thread {
+            try {
+                // Validate existing credentials first, without persisting this temporary session.
+                val authBody = JSONObject()
+                    .put("email", "$username@hozorban-login.invalid")
+                    .put("password", password)
+                val authResponse = SupabaseApi.request(
+                    "/auth/v1/token?grant_type=password", authBody.toString(), null
+                )
+                val auth = JSONObject(authResponse)
+                val accessToken = auth.optString("access_token")
+                if (accessToken.isEmpty()) throw Exception("نام کاربری یا رمز عبور اشتباه است.")
+                val uid = SupabaseApi.userId(accessToken)
+                    ?: throw Exception("اطلاعات حساب ورود معتبر نیست.")
+                val employeeRows = org.json.JSONArray(SupabaseApi.request(
+                    "/rest/v1/employees?select=phone,is_active&user_id=eq.$uid",
+                    null, accessToken, "GET"
+                ))
+                if (employeeRows.length() != 1) throw Exception("پرونده کارمندی این حساب پیدا نشد.")
+                val employee = employeeRows.getJSONObject(0)
+                if (!employee.optBoolean("is_active", true)) throw Exception("حساب شما غیرفعال است.")
+                val phone = employee.optString("phone")
+                if (phone.isBlank() || phone == "null") {
+                    throw Exception("برای حساب شما شماره موبایل ثبت نشده است؛ با مدیر تماس بگیرید.")
+                }
+
+                runOnUiThread {
+                    pendingUsername = username
+                    pendingPhone = phone
+                    busy = false
+                    requestOtp(phone)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusText.setTextColor(Ui.ERROR)
+                    statusText.text = "خطا: ${e.message}"
+                    busy = false
+                    loginButton.isEnabled = true
+                }
+            }
+        }
     }
 
     private fun requestOtp(phone: String) {
@@ -439,7 +486,9 @@ class MainActivity : Activity() {
                     otpRequested = true
                     pendingPhone = phone
                     usernameInput.isEnabled = false
-                    passwordInput.visibility = View.VISIBLE
+                    passwordInput.setText("")
+                    passwordInput.hint = "کد ۶ رقمی پیامک‌شده"
+                    passwordInput.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
                     passwordInput.requestFocus()
                     loginButton.text = "تأیید کد و ورود"
                     resendButton.visibility = View.VISIBLE
@@ -463,7 +512,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun verifyOtp(phone: String, code: String) {
+    private fun verifyOtp(phone: String, code: String, username: String) {
         if (busy) return
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(passwordInput.windowToken, 0)
@@ -486,7 +535,7 @@ class MainActivity : Activity() {
                 if (session.optString("access_token").isEmpty() ||
                     session.optString("refresh_token").isEmpty()
                 ) throw Exception("نشست ورود از سرور دریافت نشد.")
-                SupabaseApi.saveSession(applicationContext, session, phone)
+                SupabaseApi.saveSession(applicationContext, session, username)
                 runOnUiThread {
                     passwordInput.setText("")
                     statusText.text = ""
