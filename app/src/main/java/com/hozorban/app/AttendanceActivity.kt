@@ -130,7 +130,7 @@ class AttendanceActivity : Activity() {
         thread {
             try {
                 val st = JSONObject(SupabaseApi.request("/rest/v1/rpc/my_shift_status", "{}", token))
-                if (st.optBoolean("shift_over", false) && st.isNull("plan_hours")) {
+                if (st.optBoolean("prompt_due", false) && st.isNull("plan_hours")) {
                     runOnUiThread { startActivity(Intent(this, OvertimeActivity::class.java)) }
                 }
             } catch (e: Exception) {

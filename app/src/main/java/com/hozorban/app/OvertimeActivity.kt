@@ -14,7 +14,7 @@ import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /**
- * Shown when the shift is over but no check-out was recorded.
+ * Shown shortly before the scheduled shift end so the employee can decide in advance.
  * The employee decides: stay for overtime (and says how many hours) or leave (exit is recorded at the end of the shift).
  */
 class OvertimeActivity : Activity() {
@@ -34,7 +34,7 @@ class OvertimeActivity : Activity() {
         col.setPadding(dp(20), dp(18), dp(20), dp(18))
 
         col.addView(TextView(this).apply {
-            text = "ساعت کار شما تمام شده است"
+            text = "پایان شیفت نزدیک است"
             textSize = 19f; setTextColor(Ui.TEXT); typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
         })
         col.addView(TextView(this).apply {
@@ -111,14 +111,13 @@ class OvertimeActivity : Activity() {
     }
 
     private fun checkoutAtShiftEnd() {
-        say("در حال ثبت خروج...")
+        say("در حال ثبت تصمیم شما...")
         thread {
             try {
                 val token = SupabaseApi.validToken(applicationContext) ?: throw Exception("نشست شما منقضی شده است؛ دوباره وارد شوید.")
-                val res = JSONObject(SupabaseApi.request("/rest/v1/rpc/checkout_at_shift_end", "{}", token))
-                if (!res.optBoolean("success", false)) throw Exception("خروج ثبت نشد.")
+                val res = JSONObject(SupabaseApi.request("/rest/v1/rpc/decline_overtime", "{}", token))
+                if (!res.optBoolean("success", false)) throw Exception("تصمیم ثبت نشد.")
                 runOnUiThread {
-                    stopService(Intent(this, LocationTrackingService::class.java))
                     finish()
                 }
             } catch (e: Exception) {
