@@ -173,18 +173,31 @@ class LocationTrackingService : Service() {
                         if (st.optBoolean("plan_over", false)) {
                             val r = JSONObject(SupabaseApi.request("/rest/v1/rpc/overtime_auto_checkout", "{}", token))
                             if (r.optBoolean("success", false)) {
-                                notifyUser(2002, "خروج ثبت شد", "اضافه‌کاری برنامه‌ریزی‌شده تمام شد و خروج شما ثبت شد.", null)
+                                val hours = st.optDouble("plan_hours", 0.0)
+                                val message = if (hours > 0.0)
+                                    "مدت اضافه‌کاری تمام شد و خروج شما ثبت شد."
+                                else
+                                    "طبق درخواست شما، خروج در پایان شیفت ثبت شد."
+                                notifyUser(2002, "خروج ثبت شد", message, null)
                                 stopSelf()
                                 return@thread
                             }
-                        } else if (st.optBoolean("shift_over", false) && st.isNull("plan_hours") &&
+                        } else if (st.optBoolean("shift_over", false) && st.isNull("plan_hours")) {
+                            // No overtime decision was submitted: default safely to the scheduled shift end.
+                            val r = JSONObject(SupabaseApi.request("/rest/v1/rpc/checkout_at_shift_end", "{}", token))
+                            if (r.optBoolean("success", false)) {
+                                notifyUser(2002, "خروج ثبت شد", "زمان شیفت به پایان رسید و خروج شما ثبت شد.", null)
+                                stopSelf()
+                                return@thread
+                            }
+                        } else if (st.optBoolean("prompt_due", false) && st.isNull("plan_hours") &&
                             System.currentTimeMillis() - lastOvertimePromptAt > OVERTIME_PROMPT_GAP_MS) {
                             lastOvertimePromptAt = System.currentTimeMillis()
                             val pi = PendingIntent.getActivity(
                                 ctx, 7, Intent(ctx, OvertimeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                             )
-                            notifyUser(2003, "ساعت کار تمام شد", "خروج ثبت نشده است. اگر اضافه‌کار می‌مانید، مدت آن را اعلام کنید.", pi)
+                            notifyUser(2003, "پایان شیفت نزدیک است", "شیفت شما تا ۱۵ دقیقه دیگر تمام می‌شود. برای ثبت اضافه‌کاری یا خروج در پایان شیفت تصمیم بگیرید.", pi)
                         }
                     }
                 } catch (e: Exception) { /* v3 SQL not installed yet */ }
