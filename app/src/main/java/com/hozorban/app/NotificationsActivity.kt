@@ -76,7 +76,7 @@ class NotificationsActivity : Activity() {
             val unread = o.isNull("read_at")
             val c = LinearLayout(this)
             c.orientation = LinearLayout.VERTICAL
-            c.background = Ui.rounded(this, if (unread) 0xFFFFF6DC.toInt() else Ui.PANEL, Ui.LINE, 16, 1)
+            c.background = Ui.rounded(this, Ui.PANEL, if (unread) Ui.GOLD else Ui.LINE, 16, 1)
             c.setPadding(dp(14), dp(10), dp(14), dp(10))
             c.addView(TextView(this).apply {
                 text = o.optString("title"); textSize = 15f; setTextColor(Ui.TEXT); typeface = android.graphics.Typeface.DEFAULT_BOLD

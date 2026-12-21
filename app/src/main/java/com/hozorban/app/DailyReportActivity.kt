@@ -333,7 +333,7 @@ class DailyReportActivity : Activity() {
 
             val sb = StringBuilder(Jalali.isoToText(o.optString("report_date"))).append("  ").append(time)
             if (!o.isNull("text_note")) sb.append("\n").append(o.optString("text_note"))
-            card.addView(TextView(this).apply { text = sb.toString() })
+            card.addView(TextView(this).apply { text = sb.toString(); setTextColor(Ui.TEXT) })
 
             if (!o.isNull("audio_path")) {
                 val path = o.optString("audio_path")
