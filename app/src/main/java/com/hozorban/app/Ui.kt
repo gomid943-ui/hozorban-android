@@ -18,17 +18,17 @@ import android.widget.TextView
  * GOLD = accent for titles/borders, GOLD_DARK = soft border gray, TEXT = main text, MUTED = secondary text.
  */
 object Ui {
-    const val BLACK = 0xFF000000.toInt()          // logo background and text on gold buttons
-    const val BG = 0xFF070707.toInt()             // deep black page background
-    const val PANEL = 0xFF151515.toInt()          // elevated charcoal cards
-    const val BRAND = 0xFF030303.toInt()          // premium black header
-    const val BRAND2 = 0xFF171717.toInt()
-    const val GOLD = 0xFFC6A64B.toInt()           // restrained champagne-gold accent
-    const val GOLD_BRIGHT = 0xFFE8CF83.toInt()    // luminous gold highlights
-    const val GOLD_DARK = 0xFF39352A.toInt()      // dark gold field border
-    const val LINE = 0xFF292929.toInt()
-    const val TEXT = 0xFFF4F1E8.toInt()           // warm off-white text
-    const val MUTED = 0xFF9B978D.toInt()
+    const val BLACK = 0xFF000000.toInt()          // real black (logo background, text on gold buttons)
+    const val BG = 0xFFF3F5FA.toInt()             // page background
+    const val PANEL = 0xFFFFFFFF.toInt()          // cards
+    const val BRAND = 0xFF111827.toInt()          // dark header
+    const val BRAND2 = 0xFF243247.toInt()
+    const val GOLD = 0xFF2563EB.toInt()           // accent text / borders on light
+    const val GOLD_BRIGHT = 0xFF7DD3FC.toInt()    // accent on dark header
+    const val GOLD_DARK = 0xFFDCE3EF.toInt()      // soft border of fields
+    const val LINE = 0xFFE7ECF4.toInt()
+    const val TEXT = 0xFF172033.toInt()
+    const val MUTED = 0xFF748096.toInt()
     const val ERROR = 0xFFD6403A.toInt()
     const val OK = 0xFF15966A.toInt()
 
@@ -61,16 +61,15 @@ object Ui {
     fun iconBadge(ctx: Context, emoji: String, bg: Int, sizeDp: Int = 54): TextView = TextView(ctx).apply {
         text = emoji
         textSize = 24f
-        setTextColor(GOLD_BRIGHT)
         gravity = Gravity.CENTER
-        background = circle(ctx, 0xFF24221D.toInt())
+        background = circle(ctx, bg)
         layoutParams = LinearLayout.LayoutParams(dp(ctx, sizeDp), dp(ctx, sizeDp)).apply { gravity = Gravity.CENTER_HORIZONTAL }
     }
 
     fun goldButton(b: Button) {
         val c = b.context
         b.background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFF2D77B.toInt(), 0xFFB68A2E.toInt())
+            GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF60A5FA.toInt(), 0xFF2563EB.toInt())
         ).apply { cornerRadius = dp(c, 14).toFloat() }
         b.setTextColor(BLACK)
         b.typeface = Typeface.DEFAULT_BOLD
@@ -82,7 +81,7 @@ object Ui {
 
     fun outlineButton(b: Button) {
         val c = b.context
-        b.background = rounded(c, 0xFF202020.toInt(), GOLD_DARK, 14, 1)
+        b.background = rounded(c, PANEL, GOLD_DARK, 14, 1)
         b.setTextColor(TEXT)
         b.isAllCaps = false
         b.stateListAnimator = null
@@ -90,7 +89,7 @@ object Ui {
 
     fun dangerButton(b: Button) {
         val c = b.context
-        b.background = rounded(c, 0xFF2A1716.toInt(), 0xFF63302D.toInt(), 14, 1)
+        b.background = rounded(c, 0xFFFDECEA.toInt(), 0xFFF1C4C0.toInt(), 14, 1)
         b.setTextColor(ERROR)
         b.isAllCaps = false
         b.stateListAnimator = null
@@ -98,9 +97,9 @@ object Ui {
 
     fun field(e: EditText) {
         val c = e.context
-        e.background = rounded(c, 0xFF1D1D1D.toInt(), GOLD_DARK, 12, 1)
+        e.background = rounded(c, 0xFFFBFCFE.toInt(), GOLD_DARK, 12, 1)
         e.setTextColor(TEXT)
-        e.setHintTextColor(0xFF88847B.toInt())
+        e.setHintTextColor(0xFF99A1B5.toInt())
         e.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10))
     }
 
