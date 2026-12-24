@@ -22,6 +22,9 @@ class OvertimeActivity : Activity() {
     private var chosenHours = 0.0
     private lateinit var customInput: EditText
     private lateinit var message: TextView
+    private lateinit var submitButton: Button
+    private lateinit var lateFinishButton: Button
+    private var shiftEnded = false
     private val choiceButtons = mutableListOf<Button>()
 
     private fun dp(v: Int) = Ui.dp(this, v)
@@ -33,14 +36,16 @@ class OvertimeActivity : Activity() {
         col.layoutDirection = View.LAYOUT_DIRECTION_RTL
         col.setPadding(dp(20), dp(18), dp(20), dp(18))
 
-        col.addView(TextView(this).apply {
+        val header = TextView(this).apply {
             text = "پایان شیفت نزدیک است"
             textSize = 19f; setTextColor(Ui.TEXT); typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-        })
-        col.addView(TextView(this).apply {
+        }
+        col.addView(header)
+        val subtitle = TextView(this).apply {
             text = "خروج ثبت نشده است. اضافه‌کار می‌مانید؟ اگر بله، چند ساعت (از پایان شیفت)؟"
             setTextColor(Ui.MUTED); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(10))
-        })
+        }
+        col.addView(subtitle)
 
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
@@ -66,15 +71,23 @@ class OvertimeActivity : Activity() {
         Ui.field(customInput)
         col.addView(customInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
-        val ok = Button(this).apply { text = "ثبت اضافه‌کاری" }
-        Ui.goldButton(ok)
-        ok.setOnClickListener { submitOvertime() }
-        col.addView(ok, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(12) })
+        submitButton = Button(this).apply { text = "ثبت اضافه‌کاری" }
+        Ui.goldButton(submitButton)
+        submitButton.setOnClickListener { submitOvertime() }
+        col.addView(submitButton, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(12) })
 
         val no = Button(this).apply { text = "اضافه‌کار نمی‌مانم؛ خروج در پایان شیفت ثبت شود" }
         Ui.outlineButton(no)
         no.setOnClickListener { checkoutAtShiftEnd() }
         col.addView(no, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(8) })
+
+        lateFinishButton = Button(this).apply {
+            text = "اضافه‌کاری تمام شده؛ خروج همین الان ثبت شود"
+            visibility = View.GONE
+        }
+        Ui.outlineButton(lateFinishButton)
+        lateFinishButton.setOnClickListener { finishLateOvertime() }
+        col.addView(lateFinishButton, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(8) })
 
         val later = Button(this).apply { text = "بعداً" }
         Ui.outlineButton(later)
@@ -84,6 +97,24 @@ class OvertimeActivity : Activity() {
         message = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(Ui.MUTED); setPadding(0, dp(8), 0, 0) }
         col.addView(message)
         setContentView(col)
+
+        // If opened after shift end, allow recording actual checkout now or planning more time from now.
+        thread {
+            try {
+                val token = SupabaseApi.validToken(applicationContext) ?: return@thread
+                val st = JSONObject(SupabaseApi.request("/rest/v1/rpc/my_shift_status", "{}", token))
+                val ended = st.optBoolean("shift_over", false)
+                runOnUiThread {
+                    shiftEnded = ended
+                    if (ended) {
+                        header.text = "پایان شیفت گذشته است"
+                        subtitle.text = "اگر اضافه‌کاری‌تان تمام شده، خروج همین الان را ثبت کنید؛ اگر هنوز مشغولید، مدت ادامه کار را انتخاب کنید."
+                        submitButton.text = "از الان به مدت انتخاب‌شده اضافه‌کاری می‌مانم"
+                        lateFinishButton.visibility = View.VISIBLE
+                    }
+                }
+            } catch (_: Exception) { }
+        }
     }
 
     private fun say(text: String, error: Boolean = false) = runOnUiThread {
@@ -106,6 +137,24 @@ class OvertimeActivity : Activity() {
                 runOnUiThread { finish() }
             } catch (e: Exception) {
                 say("ثبت ناموفق بود: ${e.message}", true)
+            }
+        }
+    }
+
+    private fun finishLateOvertime() {
+        say("در حال ثبت پایان کار و خروج واقعی شما...")
+        thread {
+            try {
+                val token = SupabaseApi.validToken(applicationContext) ?: throw Exception("نشست شما منقضی شده است؛ دوباره وارد شوید.")
+                val res = JSONObject(SupabaseApi.request("/rest/v1/rpc/finish_late_overtime", "{}", token))
+                if (!res.optBoolean("success", false)) throw Exception("ثبت خروج انجام نشد.")
+                val hours = res.optDouble("overtime_hours", 0.0)
+                runOnUiThread {
+                    say("خروج ثبت شد. اضافه‌کاری محاسبه‌شده: " + String.format("%.2f", hours) + " ساعت")
+                    finish()
+                }
+            } catch (e: Exception) {
+                say("ثبت خروج ناموفق بود: ${e.message}", true)
             }
         }
     }
