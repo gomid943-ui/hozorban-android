@@ -36,10 +36,11 @@ class OvertimeActivity : Activity() {
         col.layoutDirection = View.LAYOUT_DIRECTION_RTL
         col.setPadding(dp(20), dp(18), dp(20), dp(18))
 
-        col.addView(TextView(this).apply {
+        val header = TextView(this).apply {
             text = "پایان شیفت نزدیک است"
             textSize = 19f; setTextColor(Ui.TEXT); typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-        })
+        }
+        col.addView(header)
         val subtitle = TextView(this).apply {
             text = "خروج ثبت نشده است. اضافه‌کار می‌مانید؟ اگر بله، چند ساعت (از پایان شیفت)؟"
             setTextColor(Ui.MUTED); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(10))
@@ -106,7 +107,8 @@ class OvertimeActivity : Activity() {
                 runOnUiThread {
                     shiftEnded = ended
                     if (ended) {
-                        subtitle.text = "شیفت تمام شده است. اگر اضافه‌کاری‌تان تمام شده، خروج همین الان را ثبت کنید؛ اگر هنوز مشغولید، مدت ادامه کار را انتخاب کنید."
+                        header.text = "پایان شیفت گذشته است"
+                        subtitle.text = "اگر اضافه‌کاری‌تان تمام شده، خروج همین الان را ثبت کنید؛ اگر هنوز مشغولید، مدت ادامه کار را انتخاب کنید."
                         submitButton.text = "از الان به مدت انتخاب‌شده اضافه‌کاری می‌مانم"
                         lateFinishButton.visibility = View.VISIBLE
                     }
