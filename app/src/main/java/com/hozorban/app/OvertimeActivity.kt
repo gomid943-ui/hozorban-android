@@ -115,7 +115,9 @@ class OvertimeActivity : Activity() {
         thread {
             try {
                 val token = SupabaseApi.validToken(applicationContext) ?: throw Exception("نشست شما منقضی شده است؛ دوباره وارد شوید.")
-                val res = JSONObject(SupabaseApi.request("/rest/v1/rpc/decline_overtime", "{}", token))
+                val status = JSONObject(SupabaseApi.request("/rest/v1/rpc/my_shift_status", "{}", token))
+                val rpc = if (status.optBoolean("shift_over", false)) "checkout_at_shift_end" else "decline_overtime"
+                val res = JSONObject(SupabaseApi.request("/rest/v1/rpc/$rpc", "{}", token))
                 if (!res.optBoolean("success", false)) throw Exception("تصمیم ثبت نشد.")
                 runOnUiThread {
                     finish()

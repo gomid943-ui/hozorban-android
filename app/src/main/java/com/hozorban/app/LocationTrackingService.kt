@@ -182,22 +182,23 @@ class LocationTrackingService : Service() {
                                 stopSelf()
                                 return@thread
                             }
-                        } else if (st.optBoolean("shift_over", false) && st.isNull("plan_hours")) {
-                            // No overtime decision was submitted: default safely to the scheduled shift end.
-                            val r = JSONObject(SupabaseApi.request("/rest/v1/rpc/checkout_at_shift_end", "{}", token))
-                            if (r.optBoolean("success", false)) {
-                                notifyUser(2002, "خروج ثبت شد", "زمان شیفت به پایان رسید و خروج شما ثبت شد.", null)
-                                stopSelf()
-                                return@thread
-                            }
-                        } else if (st.optBoolean("prompt_due", false) && st.isNull("plan_hours") &&
+                        } else if ((st.optBoolean("prompt_due", false) || st.optBoolean("shift_over", false)) &&
+                            st.isNull("plan_hours") &&
                             System.currentTimeMillis() - lastOvertimePromptAt > OVERTIME_PROMPT_GAP_MS) {
+                            // Never create a checkout when the employee has not made a decision.
+                            // If the app missed the pre-shift reminder, ask again after shift end.
                             lastOvertimePromptAt = System.currentTimeMillis()
                             val pi = PendingIntent.getActivity(
                                 ctx, 7, Intent(ctx, OvertimeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                             )
-                            notifyUser(2003, "پایان شیفت نزدیک است", "شیفت شما تا ۱۵ دقیقه دیگر تمام می‌شود. برای ثبت اضافه‌کاری یا خروج در پایان شیفت تصمیم بگیرید.", pi)
+                            val ended = st.optBoolean("shift_over", false)
+                            val title = if (ended) "تصمیم پایان شیفت لازم است" else "پایان شیفت نزدیک است"
+                            val text = if (ended)
+                                "شیفت شما تمام شده اما تصمیمی درباره اضافه‌کاری ثبت نشده است. برای ثبت خروج یا اضافه‌کاری وارد شوید."
+                            else
+                                "شیفت شما تا ۱۵ دقیقه دیگر تمام می‌شود. برای ثبت اضافه‌کاری یا خروج در پایان شیفت تصمیم بگیرید."
+                            notifyUser(2003, title, text, pi)
                         }
                     }
                 } catch (e: Exception) { /* v3 SQL not installed yet */ }
