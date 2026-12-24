@@ -3,11 +3,9 @@ name: Build Hozorban Employee APK
 on:
   workflow_dispatch:
   pull_request:
-    branches:
-      - main
+    branches: [main]
   push:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: write
@@ -27,6 +25,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
+      - name: Run JVM unit tests
+        run: gradle testDebugUnitTest
       - name: Restore signing key
         if: github.event_name != 'pull_request'
         run: |
