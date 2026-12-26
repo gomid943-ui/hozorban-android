@@ -2,6 +2,10 @@ package com.hozorban.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -131,10 +135,37 @@ class AttendanceActivity : Activity() {
             try {
                 val st = JSONObject(SupabaseApi.request("/rest/v1/rpc/my_shift_status", "{}", token))
                 if ((st.optBoolean("prompt_due", false) || st.optBoolean("shift_over", false)) && st.isNull("plan_hours")) {
-                    runOnUiThread { startActivity(Intent(this, OvertimeActivity::class.java)) }
+                    val ended = st.optBoolean("shift_over", false)
+                    val title = if (ended) "تصمیم پایان شیفت لازم است" else "پایان شیفت نزدیک است"
+                    val message = if (ended)
+                        "شیفت شما تمام شده اما تصمیمی درباره اضافه‌کاری ثبت نشده است. برای ثبت خروج یا اضافه‌کاری روی اعلان بزنید."
+                    else
+                        "شیفت شما تا ۱۵ دقیقه دیگر تمام می‌شود. برای ثبت اضافه‌کاری یا خروج در پایان شیفت تصمیم بگیرید."
+                    showOvertimeNotification(title, message)
                 }
             } catch (e: Exception) {
             }
+        }
+    }
+
+    /** Post a real Android notification; tapping it opens the overtime decision screen. */
+    private fun showOvertimeNotification(title: String, message: String) {
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            val channelId = "hozorban_alerts"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(NotificationChannel(channelId, "هشدارهای حضوربان", NotificationManager.IMPORTANCE_HIGH))
+            }
+            val pending = PendingIntent.getActivity(this, 7, Intent(this, OvertimeActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, channelId) else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
+            manager.notify(2003, builder.setContentTitle(title).setContentText(message)
+                .setStyle(Notification.BigTextStyle().bigText(message))
+                .setSmallIcon(android.R.drawable.ic_dialog_info).setContentIntent(pending).setAutoCancel(true).build())
+        } catch (e: Exception) {
+            statusText.text = "نمایش اعلان پایان شیفت ناموفق بود: " + e.message
         }
     }
 
