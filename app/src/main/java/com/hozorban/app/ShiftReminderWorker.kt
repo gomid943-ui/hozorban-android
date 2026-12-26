@@ -4,6 +4,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -56,11 +58,21 @@ class ShiftReminderWorker(
                 "شیفت شما تا ۱۵ دقیقه دیگر تمام می‌شود. برای ثبت اضافه‌کاری یا خروج در پایان شیفت تصمیم بگیرید."
 
             val manager = applicationContext.getSystemService(NotificationManager::class.java)
-            val channelId = "hozorban_alerts"
+            val channelId = "hozorban_alerts_sound_v2"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                manager.createNotificationChannel(
-                    NotificationChannel(channelId, "هشدارهای حضوربان", NotificationManager.IMPORTANCE_HIGH)
-                )
+                val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val channel = NotificationChannel(
+                    channelId, "هشدارهای صوتی حضوربان", NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    setSound(sound, audioAttributes)
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 400, 200, 400)
+                }
+                manager.createNotificationChannel(channel)
             }
             val pending = PendingIntent.getActivity(
                 applicationContext,
