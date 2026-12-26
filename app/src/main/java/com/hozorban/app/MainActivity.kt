@@ -39,7 +39,7 @@ class MainActivity : Activity() {
     private var pendingPhone = ""
     private var pendingUsername = ""
     private var tasksLabel: TextView? = null
-    @Volatile private var reminderServiceCheckRunning = false
+    @Volatile private var reminderServiceStartRequested = false
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
@@ -74,45 +74,29 @@ class MainActivity : Activity() {
     }
 
     /**
-     * The reminder service must not depend on the employee opening the Attendance screen.
-     * Start it from the home screen whenever the server confirms an open check-in.
+     * Start the reminder foreground service directly from the logged-in home screen.
+     * Do not gate this on an RPC: the attendance screen already starts the same service,
+     * and a failed/slow open-check-in lookup must never suppress shift reminders.
+     * The service itself checks the authenticated employee's open shift before prompting.
      */
     private fun ensureReminderServiceForOpenShift() {
-        if (reminderServiceCheckRunning || !loggedIn()) return
-        reminderServiceCheckRunning = true
-        thread {
-            try {
-                val token = SupabaseApi.validToken(applicationContext)
-                    ?: return@thread
-                val response = SupabaseApi.request(
-                    "/rest/v1/rpc/my_open_check_in", "{}", token
-                )
-                val isOpen = response.isNotBlank() && response != "null" &&
-                    JSONObject(response).optBoolean("open", false)
-                if (isOpen) {
-                    runOnUiThread {
-                        try {
-                            val intent = Intent(this, LocationTrackingService::class.java)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                startForegroundService(intent)
-                            } else {
-                                startService(intent)
-                            }
-                        } catch (e: Exception) {
-                            Log.e("Hozorban", "Could not start shift reminder service", e)
-                            Toast.makeText(
-                                this,
-                                "راه‌اندازی یادآور پایان شیفت ناموفق بود.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("Hozorban", "Could not check open check-in for reminders", e)
-            } finally {
-                reminderServiceCheckRunning = false
+        if (reminderServiceStartRequested || !loggedIn()) return
+        reminderServiceStartRequested = true
+        try {
+            val intent = Intent(this, LocationTrackingService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
             }
+        } catch (e: Exception) {
+            reminderServiceStartRequested = false
+            Log.e("Hozorban", "Could not start shift reminder service from home", e)
+            Toast.makeText(
+                this,
+                "راه‌اندازی یادآور پایان شیفت ناموفق بود.",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
