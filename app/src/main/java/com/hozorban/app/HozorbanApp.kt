@@ -12,5 +12,8 @@ class HozorbanApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Locale.setDefault(Locale.Category.FORMAT, Locale.US)
+
+        // Shift reminders run independently from the GPS/location foreground service.
+        ShiftReminderScheduler.schedule(this)
     }
 }
