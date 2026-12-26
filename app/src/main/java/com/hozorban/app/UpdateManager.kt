@@ -56,7 +56,7 @@ object UpdateManager {
                 }
 
                 val tag = release.optString("tag_name")
-                val latestCode = Regex("employee-android-build-(\d+)").find(tag)
+                val latestCode = Regex("""employee-android-build-(\d+)""").find(tag)
                     ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: return@thread
                 val packageInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
                 val installedCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
