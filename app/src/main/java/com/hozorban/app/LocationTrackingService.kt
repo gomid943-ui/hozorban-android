@@ -42,6 +42,8 @@ class LocationTrackingService : Service() {
     private lateinit var locationManager: LocationManager
     private var lastSentAt = 0L
     private var listening = false
+    // Defaults to enabled if the server preference cannot be reached (fail-safe).
+    private var locationTrackingEnabled = true
     private val handler = Handler(Looper.getMainLooper())
     private var lastOvertimePromptAt = 0L
     private var lastUploadFailureNoticeAt = 0L
@@ -61,6 +63,7 @@ class LocationTrackingService : Service() {
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
+            if (!locationTrackingEnabled) return
             val now = System.currentTimeMillis()
             if (now - lastSentAt < MIN_SEND_GAP_MS) return
             lastSentAt = now
@@ -79,8 +82,7 @@ class LocationTrackingService : Service() {
 
         override fun onProviderEnabled(provider: String) {
             // GPS is back: cancel the 10-minute countdown and send a position right away (it also re-enters if an exit was recorded)
-            if (isEnabled(LocationManager.GPS_PROVIDER) || isEnabled(LocationManager.NETWORK_PROVIDER)) {
-
+            if (locationTrackingEnabled && (isEnabled(LocationManager.GPS_PROVIDER) || isEnabled(LocationManager.NETWORK_PROVIDER))) {
                 sendBestKnownLocation()
             }
         }
@@ -127,6 +129,7 @@ class LocationTrackingService : Service() {
     }
 
     private fun sendBestKnownLocation() {
+        if (!locationTrackingEnabled) return
         val last = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .mapNotNull { p ->
                 try { locationManager.getLastKnownLocation(p) } catch (e: Exception) { null }
@@ -252,12 +255,47 @@ class LocationTrackingService : Service() {
             return START_NOT_STICKY
         }
 
-        startLocationUpdates()
         handler.removeCallbacks(maintenanceLoop)
         handler.postDelayed(maintenanceLoop, 60_000L)
-        handler.removeCallbacks(gpsOffRecoveryLoop)
-        handler.postDelayed(gpsOffRecoveryLoop, 60_000L)
+        configureLocationTracking()
         return START_STICKY
+    }
+
+    /** Fetch the per-employee policy. If the network is unavailable, keep the existing tracking behavior. */
+    private fun configureLocationTracking() {
+        thread {
+            var enabled = true
+            try {
+                val token = SupabaseApi.validToken(applicationContext)
+                if (token != null) {
+                    val response = SupabaseApi.request(
+                        "/rest/v1/rpc/my_location_tracking_enabled", "{}", token
+                    )
+                    enabled = response.trim().trim('"').equals("true", ignoreCase = true)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not load location tracking policy; keeping default: ${e.message}")
+            }
+
+            handler.post {
+                locationTrackingEnabled = enabled
+                if (enabled) {
+                    startLocationUpdates()
+                    handler.removeCallbacks(gpsOffRecoveryLoop)
+                    handler.postDelayed(gpsOffRecoveryLoop, 60_000L)
+                } else {
+                    try { locationManager.removeUpdates(listener) } catch (e: Exception) {}
+                    listening = false
+                    handler.removeCallbacks(gpsOffRecoveryLoop)
+                }
+                try {
+                    getSystemService(NotificationManager::class.java)
+                        .notify(NOTIFICATION_ID, createNotification())
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not refresh service notification: ${e.message}")
+                }
+            }
+        }
     }
 
     private fun createNotificationChannel() {
@@ -278,14 +316,14 @@ class LocationTrackingService : Service() {
         }
         return builder
             .setContentTitle("حضوربان")
-            .setContentText("موقعیت‌یابی در زمان کاری فعال است.")
+            .setContentText(if (locationTrackingEnabled) "موقعیت‌یابی در زمان کاری فعال است." else "یادآورها فعال‌اند؛ موقعیت فقط هنگام ثبت ورود و خروج دریافت می‌شود.")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
             .build()
     }
 
     private fun startLocationUpdates() {
-        if (listening) return
+        if (!locationTrackingEnabled || listening) return
 
         val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
