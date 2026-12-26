@@ -20,9 +20,10 @@ import kotlin.concurrent.thread
 object UpdateManager {
     private const val PREFS = "hozorban_app_updates"
     private const val RELEASE_API = "https://api.github.com/repos/gomid943-ui/hozorban-android/releases/latest"
-    private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+    private const val CHECK_INTERVAL_MS = 30 * 60 * 1000L
+    @Volatile private var checking = false
 
-    fun check(activity: Activity) {
+    fun check(activity: Activity, force: Boolean = false) {
         if (activity.isFinishing || activity.isDestroyed) return
         val prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
         val pendingUrl = prefs.getString("pending_url", null)
@@ -37,8 +38,11 @@ object UpdateManager {
         }
 
         val now = System.currentTimeMillis()
-        if (now - prefs.getLong("last_check_at", 0L) < CHECK_INTERVAL_MS) return
-        prefs.edit().putLong("last_check_at", now).apply()
+        if (!force && now - prefs.getLong("last_check_at", 0L) < CHECK_INTERVAL_MS) return
+        synchronized(this) {
+            if (checking) return
+            checking = true
+        }
 
         thread(name = "HozorbanUpdateCheck") {
             try {
@@ -55,6 +59,8 @@ object UpdateManager {
                     connection.disconnect()
                 }
 
+                // Only successful release lookups consume the retry interval.
+                prefs.edit().putLong("last_check_at", System.currentTimeMillis()).apply()
                 val tag = release.optString("tag_name")
                 val latestCode = Regex("""employee-android-build-(\d+)""").find(tag)
                     ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: return@thread
@@ -99,6 +105,8 @@ object UpdateManager {
                 }
             } catch (_: Exception) {
                 // Update checks are best-effort and must never block login or attendance.
+            } finally {
+                checking = false
             }
         }
     }

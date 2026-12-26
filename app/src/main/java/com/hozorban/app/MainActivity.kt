@@ -405,7 +405,17 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("پشتیبانی").setView(col).setPositiveButton("بستن", null).show()
     }
 
-    private fun showAbout() = info("درباره", "حضوربان — نسخه ۲\nشرکت برج ایمن رو اختر\nسامانهٔ حضور و غیاب، مرخصی، مأموریت، وظایف و بازاریابی")
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle("درباره")
+            .setMessage("حضوربان — نسخه ۲\\nشرکت برج ایمن رو اختر\\nسامانهٔ حضور و غیاب، مرخصی، مأموریت، وظایف و بازاریابی")
+            .setPositiveButton("بررسی به‌روزرسانی") { _, _ ->
+                Toast.makeText(this, "در حال بررسی نسخه جدید…", Toast.LENGTH_SHORT).show()
+                UpdateManager.check(this, force = true)
+            }
+            .setNegativeButton("بستن", null)
+            .show()
+    }
 
     // ---------------------------------------------------------------- state
 
