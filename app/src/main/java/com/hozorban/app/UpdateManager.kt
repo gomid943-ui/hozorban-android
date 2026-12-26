@@ -134,19 +134,34 @@ object UpdateManager {
         }
     }
 
+    private fun showError(activity: Activity, title: String, error: Exception? = null) {
+        val detail = error?.let { it.message ?: it.javaClass.simpleName } ?: ""
+        val message = if (detail.isBlank()) title else "$title\n\nجزئیات: $detail"
+        activity.runOnUiThread {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                AlertDialog.Builder(activity)
+                    .setTitle("خطا در به‌روزرسانی")
+                    .setMessage(message)
+                    .setPositiveButton("باشه", null)
+                    .setCancelable(true)
+                    .show()
+            }
+        }
+    }
+
     private fun beginUpdate(activity: Activity, url: String, tag: String, digest: String?) {
         if (!activity.packageManager.canRequestPackageInstalls()) {
             val prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
             prefs.edit().putString("pending_url", url).putString("pending_tag", tag)
                 .putString("pending_digest", digest).apply()
             try {
-                Toast.makeText(activity, "برای نصب نسخه جدید، اجازه نصب برنامه از این منبع را فعال کنید.", Toast.LENGTH_LONG).show()
+                showError(activity, "برای نصب نسخه جدید، اجازه «نصب برنامه‌های ناشناس» را برای حضوربان فعال کنید؛ سپس به برنامه برگردید.")
                 activity.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:\${activity.packageName}"))
+                        Uri.parse("package:${activity.packageName}"))
                 )
             } catch (_: Exception) {
-                Toast.makeText(activity, "اجازه نصب برنامه‌های ناشناس را در تنظیمات فعال کنید.", Toast.LENGTH_LONG).show()
+                showError(activity, "بازکردن تنظیمات مجوز نصب ناموفق بود؛ از تنظیمات اندروید، اجازه نصب برنامه ناشناس را برای حضوربان فعال کنید.")
             }
             return
         }
@@ -194,7 +209,7 @@ object UpdateManager {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                     try {
                         val uri = FileProvider.getUriForFile(
-                            activity, "\${activity.packageName}.fileprovider", apk
+                            activity, "${activity.packageName}.fileprovider", apk
                         )
                         val installIntent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(uri, "application/vnd.android.package-archive")
@@ -202,14 +217,14 @@ object UpdateManager {
                         }
                         activity.startActivity(installIntent)
                     } catch (e: Exception) {
-                        Toast.makeText(activity, "بازکردن نصب‌کننده ناموفق بود: \${e.message}", Toast.LENGTH_LONG).show()
+                        showError(activity, "بازکردن نصب‌کننده ناموفق بود", e)
                     }
                 }
             } catch (e: Exception) {
                 tempFile?.delete()
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed) {
-                        Toast.makeText(activity, e.message ?: "به‌روزرسانی دریافت نشد.", Toast.LENGTH_LONG).show()
+                        showError(activity, "دریافت یا آماده‌سازی به‌روزرسانی ناموفق بود", e)
                     }
                 }
             }
