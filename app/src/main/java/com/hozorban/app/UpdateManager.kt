@@ -23,7 +23,14 @@ object UpdateManager {
     private const val CHECK_INTERVAL_MS = 30 * 60 * 1000L
     @Volatile private var checking = false
 
-    fun check(activity: Activity, force: Boolean = false) {
+    fun check(activity: Activity, force: Boolean = false, onResult: ((String) -> Unit)? = null) {
+        fun report(message: String) {
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    onResult?.invoke(message) ?: Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         if (activity.isFinishing || activity.isDestroyed) return
         val prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
         val pendingUrl = prefs.getString("pending_url", null)
@@ -40,7 +47,10 @@ object UpdateManager {
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong("last_check_at", 0L) < CHECK_INTERVAL_MS) return
         synchronized(this) {
-            if (checking) return
+            if (checking) {
+                report("بررسی دیگری در حال انجام است؛ چند لحظه صبر کنید.")
+                return
+            }
             checking = true
         }
 
@@ -53,7 +63,10 @@ object UpdateManager {
                     setRequestProperty("User-Agent", "Hozorban-Android-Updater")
                 }
                 val release = try {
-                    if (connection.responseCode != HttpURLConnection.HTTP_OK) return@thread
+                    val code = connection.responseCode
+                    if (code != HttpURLConnection.HTTP_OK) {
+                        throw IllegalStateException("ارتباط با سرور به‌روزرسانی ناموفق بود (HTTP $code).")
+                    }
                     JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
                 } finally {
                     connection.disconnect()
@@ -63,12 +76,17 @@ object UpdateManager {
                 prefs.edit().putLong("last_check_at", System.currentTimeMillis()).apply()
                 val tag = release.optString("tag_name")
                 val latestCode = Regex("""employee-android-build-(\d+)""").find(tag)
-                    ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: return@thread
+                    ?.groupValues?.getOrNull(1)?.toLongOrNull()
+                    ?: throw IllegalStateException("شماره نسخه در پاسخ سرور معتبر نیست.")
                 val packageInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
                 val installedCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
-                if (latestCode <= installedCode) return@thread
+                if (latestCode <= installedCode) {
+                    report("نسخه شما به‌روز است (نسخه $installedCode).")
+                    return@thread
+                }
 
-                val assets = release.optJSONArray("assets") ?: return@thread
+                val assets = release.optJSONArray("assets")
+                    ?: throw IllegalStateException("فهرست فایل‌های نسخه جدید دریافت نشد.")
                 var apkUrl: String? = null
                 var digest: String? = null
                 for (i in 0 until assets.length()) {
@@ -80,11 +98,15 @@ object UpdateManager {
                         break
                     }
                 }
-                val downloadUrl = apkUrl ?: return@thread
+                val downloadUrl = apkUrl
+                    ?: throw IllegalStateException("فایل نصب نسخه جدید در انتشار پیدا نشد.")
                 val prefsNow = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
                 val lastPromptTag = prefsNow.getString("last_prompt_tag", null)
                 val lastPromptAt = prefsNow.getLong("last_prompt_at", 0L)
-                if (lastPromptTag == tag && System.currentTimeMillis() - lastPromptAt < 24 * 60 * 60 * 1000L) return@thread
+                if (!force && lastPromptTag == tag && System.currentTimeMillis() - lastPromptAt < 24 * 60 * 60 * 1000L) {
+                    report("نسخه جدید $latestCode شناسایی شد؛ اعلان آن قبلاً نمایش داده شده است.")
+                    return@thread
+                }
 
                 activity.runOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
@@ -103,7 +125,8 @@ object UpdateManager {
                         .setCancelable(true)
                         .show()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                report("بررسی به‌روزرسانی ناموفق بود: ${e.message ?: "خطای ناشناخته"}")
                 // Update checks are best-effort and must never block login or attendance.
             } finally {
                 checking = false

@@ -411,7 +411,9 @@ class MainActivity : Activity() {
             .setMessage("حضوربان — نسخه ۲\\nشرکت برج ایمن رو اختر\\nسامانهٔ حضور و غیاب، مرخصی، مأموریت، وظایف و بازاریابی")
             .setPositiveButton("بررسی به‌روزرسانی") { _, _ ->
                 Toast.makeText(this, "در حال بررسی نسخه جدید…", Toast.LENGTH_SHORT).show()
-                UpdateManager.check(this, force = true)
+                UpdateManager.check(this, force = true) { result ->
+                    Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                }
             }
             .setNegativeButton("بستن", null)
             .show()
