@@ -39,7 +39,10 @@ object UpdateManager {
                 val tag = prefs.getString("pending_tag", "نسخه جدید") ?: "نسخه جدید"
                 val digest = prefs.getString("pending_digest", null)
                 prefs.edit().remove("pending_url").remove("pending_tag").remove("pending_digest").apply()
+                report("مجوز نصب فعال شد؛ دریافت و نصب نسخه جدید آغاز می‌شود.")
                 downloadAndInstall(activity, pendingUrl, tag, digest)
+            } else {
+                report("برای ادامه نصب به‌روزرسانی، مجوز «نصب برنامه‌های ناشناس» را برای حضوربان فعال کنید و دوباره به برنامه برگردید.")
             }
             return
         }

@@ -410,9 +410,20 @@ class MainActivity : Activity() {
             .setTitle("درباره")
             .setMessage("حضوربان — نسخه ۲\\nشرکت برج ایمن رو اختر\\nسامانهٔ حضور و غیاب، مرخصی، مأموریت، وظایف و بازاریابی")
             .setPositiveButton("بررسی به‌روزرسانی") { _, _ ->
-                Toast.makeText(this, "در حال بررسی نسخه جدید…", Toast.LENGTH_SHORT).show()
+                val progress = AlertDialog.Builder(this)
+                    .setTitle("بررسی به‌روزرسانی")
+                    .setMessage("در حال ارتباط با سرور و بررسی نسخه جدید…")
+                    .setCancelable(false)
+                    .show()
                 UpdateManager.check(this, force = true) { result ->
-                    Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                    if (!isFinishing && !isDestroyed) {
+                        progress.dismiss()
+                        AlertDialog.Builder(this)
+                            .setTitle("نتیجه بررسی")
+                            .setMessage(result)
+                            .setPositiveButton("باشه", null)
+                            .show()
+                    }
                 }
             }
             .setNegativeButton("بستن", null)
