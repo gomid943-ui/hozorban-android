@@ -16,7 +16,7 @@ android {
         applicationId = "com.hozorban.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
+        versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 241
         versionName = "2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -120,6 +120,7 @@ tasks.named("preBuild").configure {
 }
 
 dependencies {
+    implementation("androidx.core:core:1.15.0")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     testImplementation("junit:junit:4.13.2")
 }

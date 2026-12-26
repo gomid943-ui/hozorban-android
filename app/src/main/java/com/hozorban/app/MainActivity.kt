@@ -65,6 +65,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        UpdateManager.check(this)
         updateUi()
         if (loggedIn()) {
             refreshTaskCount()
