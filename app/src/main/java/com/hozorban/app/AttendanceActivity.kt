@@ -130,7 +130,7 @@ class AttendanceActivity : Activity() {
         thread {
             try {
                 val st = JSONObject(SupabaseApi.request("/rest/v1/rpc/my_shift_status", "{}", token))
-                if (st.optBoolean("prompt_due", false) && st.isNull("plan_hours")) {
+                if ((st.optBoolean("prompt_due", false) || st.optBoolean("shift_over", false)) && st.isNull("plan_hours")) {
                     runOnUiThread { startActivity(Intent(this, OvertimeActivity::class.java)) }
                 }
             } catch (e: Exception) {
@@ -206,8 +206,8 @@ class AttendanceActivity : Activity() {
     // ---------------------------------------------------------------- tracking service
 
     private fun startTracking() {
-        if (!hasLocationPermission()) return
-
+        // Start the service for shift reminders even when this employee has continuous GPS disabled.
+        // The service fetches the per-employee policy before registering any location listener.
         // Without the notification permission the foreground service still runs (the notification is just hidden).
         val intent = Intent(this, LocationTrackingService::class.java)
         try {
