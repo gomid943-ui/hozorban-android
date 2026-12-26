@@ -204,7 +204,9 @@ class LocationTrackingService : Service() {
                             notifyUser(2003, title, text, pi)
                         }
                     }
-                } catch (e: Exception) { /* v3 SQL not installed yet */ }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Overtime reminder check failed", e)
+                }
 
                 try { SupabaseApi.request("/rest/v1/rpc/process_task_deadlines", "{}", token) } catch (e: Exception) { }
 
@@ -256,7 +258,9 @@ class LocationTrackingService : Service() {
         }
 
         handler.removeCallbacks(maintenanceLoop)
-        handler.postDelayed(maintenanceLoop, 60_000L)
+        // Check the shift immediately; waiting for the first tick can miss a nearby shift end.
+        maintenance()
+        handler.postDelayed(maintenanceLoop, MAINTENANCE_MS)
         configureLocationTracking()
         return START_STICKY
     }
