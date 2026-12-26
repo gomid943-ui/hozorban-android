@@ -45,7 +45,6 @@ class LocationTrackingService : Service() {
     // Defaults to enabled if the server preference cannot be reached (fail-safe).
     private var locationTrackingEnabled = true
     private val handler = Handler(Looper.getMainLooper())
-    private var lastOvertimePromptAt = 0L
     private var lastUploadFailureNoticeAt = 0L
     private val gpsOffRecoveryLoop = object : Runnable {
         override fun run() {
@@ -187,10 +186,12 @@ class LocationTrackingService : Service() {
                             }
                         } else if ((st.optBoolean("prompt_due", false) || st.optBoolean("shift_over", false)) &&
                             st.isNull("plan_hours") &&
-                            System.currentTimeMillis() - lastOvertimePromptAt > OVERTIME_PROMPT_GAP_MS) {
+                            System.currentTimeMillis() - ctx.getSharedPreferences("hozorban_notif", Context.MODE_PRIVATE)
+                                .getLong("last_overtime_prompt_at", 0L) > OVERTIME_PROMPT_GAP_MS) {
                             // Never create a checkout when the employee has not made a decision.
                             // If the app missed the pre-shift reminder, ask again after shift end.
-                            lastOvertimePromptAt = System.currentTimeMillis()
+                            ctx.getSharedPreferences("hozorban_notif", Context.MODE_PRIVATE).edit()
+                                .putLong("last_overtime_prompt_at", System.currentTimeMillis()).apply()
                             val pi = PendingIntent.getActivity(
                                 ctx, 7, Intent(ctx, OvertimeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
