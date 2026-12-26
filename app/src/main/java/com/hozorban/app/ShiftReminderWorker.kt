@@ -58,7 +58,7 @@ class ShiftReminderWorker(
                 "شیفت شما تا ۱۵ دقیقه دیگر تمام می‌شود. برای ثبت اضافه‌کاری یا خروج در پایان شیفت تصمیم بگیرید."
 
             val manager = applicationContext.getSystemService(NotificationManager::class.java)
-            val channelId = "hozorban_alerts_custom_v3"
+            val channelId = "hozorban_alerts_custom_v4"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val sound = Uri.parse("android.resource://${applicationContext.packageName}/${R.raw.hozorban_alert}")
                 val audioAttributes = AudioAttributes.Builder()
@@ -113,7 +113,7 @@ object ShiftReminderScheduler {
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             PERIODIC_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             periodic
         )
 
