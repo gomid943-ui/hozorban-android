@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
@@ -33,7 +35,7 @@ class LocationTrackingService : Service() {
         // GPS and network listeners are both registered: ignore a fix that arrives too soon after a sent one.
         private const val MIN_SEND_GAP_MS = 4 * 60 * 1000L
         private const val FRESH_LAST_KNOWN_MS = 2 * 60 * 1000L
-        private const val ALERT_CHANNEL = "hozorban_alerts"
+        private const val ALERT_CHANNEL = "hozorban_alerts_sound_v2"
         // GPS switched off by the employee for this long -> the server records an exit
         private const val MAINTENANCE_MS = 5 * 60 * 1000L
         private const val OVERTIME_PROMPT_GAP_MS = 30 * 60 * 1000L
@@ -144,7 +146,19 @@ class LocationTrackingService : Service() {
         try {
             val nm = getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                nm.createNotificationChannel(NotificationChannel(ALERT_CHANNEL, "هشدارهای حضوربان", NotificationManager.IMPORTANCE_HIGH))
+                val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val channel = NotificationChannel(
+                    ALERT_CHANNEL, "هشدارهای صوتی حضوربان", NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    setSound(sound, audioAttributes)
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 400, 200, 400)
+                }
+                nm.createNotificationChannel(channel)
             }
             val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, ALERT_CHANNEL)
             else {
@@ -153,6 +167,10 @@ class LocationTrackingService : Service() {
             }
             b.setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
                 .setSmallIcon(android.R.drawable.ic_dialog_info).setAutoCancel(true)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                b.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+                b.setVibrate(longArrayOf(0, 400, 200, 400))
+            }
             if (intent != null) b.setContentIntent(intent)
             nm.notify(id, b.build())
         } catch (e: Exception) {
