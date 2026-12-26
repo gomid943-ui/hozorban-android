@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -38,6 +39,7 @@ class MainActivity : Activity() {
     private var pendingPhone = ""
     private var pendingUsername = ""
     private var tasksLabel: TextView? = null
+    @Volatile private var reminderServiceCheckRunning = false
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
@@ -64,7 +66,54 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateUi()
-        if (loggedIn()) { refreshTaskCount(); refreshBell() }
+        if (loggedIn()) {
+            refreshTaskCount()
+            refreshBell()
+            ensureReminderServiceForOpenShift()
+        }
+    }
+
+    /**
+     * The reminder service must not depend on the employee opening the Attendance screen.
+     * Start it from the home screen whenever the server confirms an open check-in.
+     */
+    private fun ensureReminderServiceForOpenShift() {
+        if (reminderServiceCheckRunning || !loggedIn()) return
+        reminderServiceCheckRunning = true
+        thread {
+            try {
+                val token = SupabaseApi.validToken(applicationContext)
+                    ?: return@thread
+                val response = SupabaseApi.request(
+                    "/rest/v1/rpc/my_open_check_in", "{}", token
+                )
+                val isOpen = response.isNotBlank() && response != "null" &&
+                    JSONObject(response).optBoolean("open", false)
+                if (isOpen) {
+                    runOnUiThread {
+                        try {
+                            val intent = Intent(this, LocationTrackingService::class.java)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(intent)
+                            } else {
+                                startService(intent)
+                            }
+                        } catch (e: Exception) {
+                            Log.e("Hozorban", "Could not start shift reminder service", e)
+                            Toast.makeText(
+                                this,
+                                "راه‌اندازی یادآور پایان شیفت ناموفق بود.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("Hozorban", "Could not check open check-in for reminders", e)
+            } finally {
+                reminderServiceCheckRunning = false
+            }
+        }
     }
 
     /** Shows how many tasks are waiting for this employee on the "وظیفه محوله" tile. */
@@ -541,6 +590,7 @@ class MainActivity : Activity() {
                     statusText.text = ""
                     busy = false
                     updateUi()
+                    ensureReminderServiceForOpenShift()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
