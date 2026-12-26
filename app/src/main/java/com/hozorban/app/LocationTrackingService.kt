@@ -35,7 +35,7 @@ class LocationTrackingService : Service() {
         // GPS and network listeners are both registered: ignore a fix that arrives too soon after a sent one.
         private const val MIN_SEND_GAP_MS = 4 * 60 * 1000L
         private const val FRESH_LAST_KNOWN_MS = 2 * 60 * 1000L
-        private const val ALERT_CHANNEL = "hozorban_alerts_custom_v3"
+        private const val ALERT_CHANNEL = "hozorban_alerts_custom_v4"
         // GPS switched off by the employee for this long -> the server records an exit
         private const val MAINTENANCE_MS = 5 * 60 * 1000L
         private const val OVERTIME_PROMPT_GAP_MS = 30 * 60 * 1000L
