@@ -6,33 +6,68 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
-import android.view.animation.AlphaAnimation
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.ProgressBar
-import android.graphics.PorterDuff
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.airbnb.lottie.LottieAnimationView
+import com.airbnb.lottie.LottieDrawable
 
 class SplashActivity : Activity() {
+    private var animation: LottieAnimationView? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = FrameLayout(this)
-        root.setBackgroundColor(Ui.BLACK)
-        val logo = ImageView(this).apply {
-            setImageResource(R.drawable.logo)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            startAnimation(AlphaAnimation(0f, 1f).apply { duration = 900; fillAfter = true })
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(this@SplashActivity, 28), Ui.dp(this@SplashActivity, 24),
+                Ui.dp(this@SplashActivity, 28), Ui.dp(this@SplashActivity, 24))
+            setBackgroundColor(Ui.BLACK)
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
         }
-        root.addView(logo, FrameLayout.LayoutParams(-1, -1).apply {
-            val m = Ui.dp(this@SplashActivity, 40); setMargins(m, m * 2, m, m * 2)
+
+        animation = LottieAnimationView(this).apply {
+            setAnimation(R.raw.hozorban_loading)
+            repeatCount = LottieDrawable.INFINITE
+            repeatMode = LottieDrawable.RESTART
+            playAnimation()
+        }
+        root.addView(animation, LinearLayout.LayoutParams(Ui.dp(this, 250), Ui.dp(this, 250)))
+
+        root.addView(TextView(this).apply {
+            text = "حضوربان"
+            textSize = 27f
+            setTextColor(Ui.GOLD_BRIGHT)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@SplashActivity, 8), 0, 0)
         })
-        val bar = ProgressBar(this).apply { indeterminateDrawable.setColorFilter(Ui.GOLD, PorterDuff.Mode.SRC_IN) }
-        root.addView(bar, FrameLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = Ui.dp(this@SplashActivity, 48)
+
+        root.addView(TextView(this).apply {
+            text = "سامانه هوشمند حضور و تردد"
+            textSize = 14f
+            setTextColor(android.graphics.Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@SplashActivity, 7), 0, Ui.dp(this@SplashActivity, 20))
         })
+
+        root.addView(TextView(this).apply {
+            text = "در حال آماده‌سازی..."
+            textSize = 12f
+            setTextColor(Ui.GOLD)
+            gravity = Gravity.CENTER
+        })
+
         setContentView(root)
         Handler(Looper.getMainLooper()).postDelayed({
             startActivity(Intent(this, MainActivity::class.java))
             finish()
-        }, 1600)
+        }, 1900)
+    }
+
+    override fun onDestroy() {
+        animation?.cancelAnimation()
+        animation = null
+        super.onDestroy()
     }
 }
