@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.graphics.BitmapFactory
 import android.util.Log
 import android.text.InputType
 import android.view.Gravity
@@ -22,6 +23,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.concurrent.thread
 
 /** Login screen + home hub (tiles and bottom navigation). Attendance itself lives in AttendanceActivity. */
@@ -68,6 +71,7 @@ class MainActivity : Activity() {
         UpdateManager.check(this)
         updateUi()
         if (loggedIn()) {
+            refreshEmployeeProfile()
             refreshTaskCount()
             refreshBell()
             ensureReminderServiceForOpenShift()
@@ -121,6 +125,7 @@ class MainActivity : Activity() {
     private var bellBadge: TextView? = null
     private lateinit var supCard: LinearLayout
     private var greeting: TextView? = null
+    private var profilePhoto: ImageView? = null
 
     private fun logoView(heightDp: Int) = ImageView(this).apply {
         setImageResource(R.drawable.logo)
@@ -288,11 +293,27 @@ class MainActivity : Activity() {
         bellBox.addView(bellBadge, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.START))
         top.addView(bellBox)
         banner.addView(top)
-        greeting = TextView(this).apply {
-            text = "سلام 👋"; textSize = 22f; setTextColor(android.graphics.Color.WHITE)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD; setPadding(0, dp(10), 0, 0)
+        val profileRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(12), 0, 0)
         }
-        banner.addView(greeting)
+        profilePhoto = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = Ui.circle(this@MainActivity, Ui.GOLD)
+            clipToOutline = true
+            setImageResource(android.R.drawable.ic_menu_myplaces)
+            contentDescription = "عکس پروفایل کارمند"
+        }
+        profileRow.addView(profilePhoto, LinearLayout.LayoutParams(dp(56), dp(56)))
+        greeting = TextView(this).apply {
+            text = "سلام 👋"; textSize = 21f; setTextColor(android.graphics.Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(12), 0, 0, 0)
+        }
+        profileRow.addView(greeting, LinearLayout.LayoutParams(0, -2, 1f))
+        banner.addView(profileRow)
         banner.addView(TextView(this).apply {
             text = "شرکت برج ایمن رو اختر"; textSize = 14f; setTextColor(Ui.GOLD_BRIGHT); setPadding(0, dp(2), 0, 0)
         })
@@ -363,6 +384,47 @@ class MainActivity : Activity() {
         nav.addView(navItem("⚙", "تنظیمات", false) { showSettings() }, w())
         outer.addView(nav)
         return outer
+    }
+
+    /** Loads the signed-in employee's own photo from the private Storage bucket. */
+    private fun refreshEmployeeProfile() {
+        thread {
+            try {
+                val token = SupabaseApi.validToken(applicationContext) ?: return@thread
+                val id = SupabaseApi.employeeId(token)
+                val rows = org.json.JSONArray(SupabaseApi.request(
+                    "/rest/v1/employees?select=full_name,avatar_path&id=eq.$id&limit=1",
+                    null, token, "GET"
+                ))
+                if (rows.length() == 0) return@thread
+                val row = rows.getJSONObject(0)
+                val name = row.optString("full_name").takeIf { it.isNotBlank() && it != "null" }
+                val path = row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }
+                val bitmap = if (path != null) {
+                    try {
+                        val signedUrl = SupabaseApi.signedUrl("employee-photos", path, token)
+                        val connection = URL(signedUrl).openConnection() as HttpURLConnection
+                        try {
+                            connection.connectTimeout = 15000
+                            connection.readTimeout = 20000
+                            connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                        } finally {
+                            connection.disconnect()
+                        }
+                    } catch (e: Exception) {
+                        Log.w("Hozorban", "Employee profile photo could not be loaded", e)
+                        null
+                    }
+                } else null
+                runOnUiThread {
+                    if (name != null) greeting?.text = "سلام، $name 👋"
+                    if (bitmap != null) profilePhoto?.setImageBitmap(bitmap)
+                    else profilePhoto?.setImageResource(android.R.drawable.ic_menu_myplaces)
+                }
+            } catch (e: Exception) {
+                Log.w("Hozorban", "Employee profile could not be refreshed", e)
+            }
+        }
     }
 
     private fun info(title: String, msg: String) {
