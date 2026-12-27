@@ -35,7 +35,7 @@ class SplashActivity : Activity() {
         root.addView(animation, LinearLayout.LayoutParams(Ui.dp(this, 250), Ui.dp(this, 250)))
 
         root.addView(TextView(this).apply {
-            text = "حضوربان"
+            text = "شرکت برج ایمن رو اختر"
             textSize = 27f
             setTextColor(Ui.GOLD_BRIGHT)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
