@@ -122,5 +122,6 @@ tasks.named("preBuild").configure {
 dependencies {
     implementation("androidx.core:core:1.15.0")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
+    implementation("com.airbnb.android:lottie:6.6.7")
     testImplementation("junit:junit:4.13.2")
 }
